@@ -39,25 +39,32 @@ fn window_menu_lists_every_logical_record_in_id_order_with_open_state(
             .into_iter()
             .find(|menu| menu.name.as_ref() == "Window")
             .unwrap();
-        let directory = window
-            .items
-            .iter()
-            .find_map(|item| match item {
-                MenuItem::Submenu(menu) if menu.name.as_ref() == "Windows" => Some(menu),
-                _ => None,
-            })
-            .expect("Window menu should list logical windows");
-        let entries: Vec<_> = directory
+        assert!(
+            !window.items.iter().any(|item| matches!(
+                item,
+                MenuItem::Submenu(menu) if menu.name.as_ref() == "Windows"
+            )),
+            "Window menu should list logical windows directly, not in a Windows submenu"
+        );
+        let entries: Vec<_> = window
             .items
             .iter()
             .filter_map(|item| match item {
-                MenuItem::Submenu(menu) => Some(menu),
+                MenuItem::Action { name, action, .. }
+                    if action.partial_eq(&crate::actions::ActivateLogicalWindow { id: main })
+                        || action
+                            .partial_eq(&crate::actions::ActivateLogicalWindow { id: second })
+                        || action
+                            .partial_eq(&crate::actions::ActivateLogicalWindow { id: third }) =>
+                {
+                    Some((name.to_string(), action))
+                }
                 _ => None,
             })
             .collect();
 
         assert_eq!(entries.len(), records.len());
-        let labels: Vec<_> = entries.iter().map(|entry| entry.name.to_string()).collect();
+        let labels: Vec<_> = entries.iter().map(|(label, _)| label.clone()).collect();
         let duplicate = |id: LogicalWindowId| {
             fl!(
                 "menus-window-title-with-id",
@@ -73,33 +80,19 @@ fn window_menu_lists_every_logical_record_in_id_order_with_open_state(
                 fl!("menus-window-entry-closed", title = duplicate(third)),
             ]
         );
-        let open_second = entries[1]
-            .items
-            .iter()
-            .find_map(|item| match item {
-                MenuItem::Action { action, .. } => Some(action),
-                _ => None,
-            })
+        assert!(
+            entries[1]
+                .1
+                .partial_eq(&crate::actions::ActivateLogicalWindow { id: second })
+        );
+
+        let file = bar(cx)
+            .into_iter()
+            .find(|menu| menu.name.as_ref() == "File")
             .unwrap();
-        assert!(open_second.partial_eq(&crate::actions::ActivateLogicalWindow { id: second }));
-        assert!(entries[0].items.iter().any(|item| match item {
+        assert!(file.items.iter().any(|item| match item {
             MenuItem::Action { action, .. } =>
-                action.partial_eq(&crate::actions::ResetLogicalWindowTitle { id: main }),
-            _ => false,
-        }));
-        assert!(entries[1].items.iter().any(|item| match item {
-            MenuItem::Action { action, .. } =>
-                action.partial_eq(&crate::actions::RenameLogicalWindow { id: second }),
-            _ => false,
-        }));
-        assert!(entries[1].items.iter().any(|item| match item {
-            MenuItem::Action { action, .. } =>
-                action.partial_eq(&crate::actions::DestroyLogicalWindow { id: second }),
-            _ => false,
-        }));
-        assert!(!entries[0].items.iter().any(|item| match item {
-            MenuItem::Action { action, .. } =>
-                action.partial_eq(&crate::actions::DestroyLogicalWindow { id: main }),
+                action.partial_eq(&crate::actions::RenameCurrentWindow),
             _ => false,
         }));
     });

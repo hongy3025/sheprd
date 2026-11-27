@@ -316,6 +316,22 @@ pub(crate) fn install_services(personal: bool, cx: &mut App) {
     cx.on_action(|action: &crate::actions::RenameLogicalWindow, cx| {
         crate::window::rename::begin_rename_record(action.id, cx);
     });
+    cx.on_action(|_: &crate::actions::RenameCurrentWindow, cx| {
+        let active_id = cx.active_window().map(|window| window.window_id());
+        let logical_id = cx.try_global::<crate::window_state::WindowState>().and_then(|state| {
+            active_id
+                .and_then(|id| state.logical_id_for(id))
+                .or_else(|| {
+                    crate::window::main_window::MainWindow::all(cx)
+                        .into_iter()
+                        .next()
+                        .and_then(|win| state.logical_id_for(win.window_id()))
+                })
+        });
+        if let Some(id) = logical_id {
+            crate::window::rename::begin_rename_record(id, cx);
+        }
+    });
     cx.on_action(|action: &crate::actions::ResetLogicalWindowTitle, cx| {
         if let Err(error) = crate::window::rename::reset_window_title(action.id, cx) {
             tracing::warn!(%error, "Cannot reset logical window title");

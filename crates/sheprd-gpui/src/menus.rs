@@ -49,9 +49,10 @@ pub(crate) fn bar(cx: &App) -> Vec<Menu> {
 /// read from the app's persistent state.
 pub(crate) fn menus_for_window(config: &Config, cx: &App) -> Vec<Menu> {
     let mut menus = menus(config);
-    let Some(directory) = window_directory::menu_item(cx) else {
+    let entries = window_directory::menu_items(cx);
+    if entries.is_empty() {
         return menus;
-    };
+    }
     let Some(window_menu) = menus
         .iter_mut()
         .find(|menu| menu.name == fl!("menus-window"))
@@ -71,10 +72,15 @@ pub(crate) fn menus_for_window(config: &Config, cx: &App) -> Vec<Menu> {
             )
         })
         .map_or(window_menu.items.len(), |index| index + 1);
+    let mut inserted = Vec::with_capacity(entries.len() + 2);
+    inserted.push(MenuItem::separator());
+    inserted.extend(entries);
+    if after_new_window < window_menu.items.len() {
+        inserted.push(MenuItem::separator());
+    }
     window_menu
         .items
-        .insert(after_new_window, MenuItem::separator());
-    window_menu.items.insert(after_new_window + 1, directory);
+        .splice(after_new_window..after_new_window, inserted);
     menus
 }
 
@@ -242,6 +248,11 @@ pub(crate) fn menus(config: &Config) -> Vec<Menu> {
                     RunCommand {
                         command: Command::ReopenClosedTab,
                     },
+                ),
+                MenuItem::separator(),
+                MenuItem::action(
+                    fl!("menus-rename-window"),
+                    crate::actions::RenameCurrentWindow,
                 ),
             ],
         },

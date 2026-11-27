@@ -15,6 +15,7 @@ actions!(
         HideOthers,
         ShowAll,
         Minimize,
+        RenameCurrentWindow,
         ZoomWindow,
         PlaySound,
         RingBellPreview,

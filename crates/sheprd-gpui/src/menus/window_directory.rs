@@ -1,21 +1,21 @@
 use super::*;
 use crate::{window_ownership::WindowRecord, window_state::WindowState};
 
-pub(super) fn menu_item(cx: &App) -> Option<MenuItem> {
-    let state = cx.try_global::<WindowState>()?;
+pub(super) fn menu_items(cx: &App) -> Vec<MenuItem> {
+    let Some(state) = cx.try_global::<WindowState>() else {
+        return Vec::new();
+    };
     let records = state.records();
     if records.is_empty() {
-        return None;
+        return Vec::new();
     }
 
     let mut ordered: Vec<_> = records.iter().collect();
     ordered.sort_by_key(|record| record.id);
-    let entries = ordered
+    ordered
         .into_iter()
-        .map(|record| record_menu(record, records, state));
-    Some(MenuItem::submenu(
-        Menu::new(fl!("menus-window-directory")).items(entries),
-    ))
+        .map(|record| record_menu(record, records, state))
+        .collect()
 }
 
 fn record_menu(record: &WindowRecord, records: &[WindowRecord], state: &WindowState) -> MenuItem {
@@ -25,35 +25,7 @@ fn record_menu(record: &WindowRecord, records: &[WindowRecord], state: &WindowSt
     } else {
         fl!("menus-window-entry-closed", title = title)
     };
-    let mut items = vec![
-        MenuItem::action(
-            if record.open {
-                fl!("menus-window-activate")
-            } else {
-                fl!("menus-window-open")
-            },
-            crate::actions::ActivateLogicalWindow { id: record.id },
-        ),
-        MenuItem::separator(),
-        MenuItem::action(
-            fl!("menus-window-rename"),
-            crate::actions::RenameLogicalWindow { id: record.id },
-        ),
-    ];
-    if record.custom_title.is_some() {
-        items.push(MenuItem::action(
-            fl!("menus-window-reset-title"),
-            crate::actions::ResetLogicalWindowTitle { id: record.id },
-        ));
-    }
-    if !record.main {
-        items.push(MenuItem::separator());
-        items.push(MenuItem::action(
-            fl!("menus-window-destroy"),
-            crate::actions::DestroyLogicalWindow { id: record.id },
-        ));
-    }
-    MenuItem::submenu(Menu::new(label).items(items))
+    MenuItem::action(label, crate::actions::ActivateLogicalWindow { id: record.id })
 }
 
 pub(crate) fn record_title(
