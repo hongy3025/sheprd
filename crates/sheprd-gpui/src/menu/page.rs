@@ -186,6 +186,8 @@ pub(crate) enum WorkspaceMenuAction {
     MoveToWindow,
     /// Run one of the repository's worktree scripts in a new tab.
     Script(crate::worktree_scripts::ScriptKind),
+    /// Run a user-configured external command in the workspace's local folder.
+    CustomCommand(usize),
     /// Show the repository's issues in the activity bar.
     Orchestrator,
     /// Build the repository's sandbox images ahead of a dispatch.
@@ -316,7 +318,7 @@ impl WorkspaceMenuAction {
             #[cfg(feature = "cloud")]
             Self::SandboxImages => "icons/cloud/container.svg",
             Self::Script(crate::worktree_scripts::ScriptKind::Setup) => "icons/refresh.svg",
-            Self::Script(_) => "icons/play.svg",
+            Self::Script(_) | Self::CustomCommand(_) => "icons/play.svg",
             Self::Mute => crate::icons::MUTED,
             Self::Unmute => "icons/bell.svg",
             Self::PullRequest => return None,

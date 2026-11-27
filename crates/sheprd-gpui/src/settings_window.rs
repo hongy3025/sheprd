@@ -173,6 +173,7 @@ struct SettingsWindow {
     chat_env: controls::chat_env::ChatEnvSettings,
     remote: pages::remote_control::RemoteSettings,
     text_shortcuts: pages::text_shortcuts::TextShortcutsPage,
+    custom_commands: pages::custom_commands::CustomCommandsPage,
     /// The open override dropdown, if any; its list renders inside its button.
     dropdown: Option<ui::Dropdown>,
     /// The number field being typed into, if any.
@@ -341,6 +342,7 @@ impl SettingsWindow {
             chat_env: Default::default(),
             remote: Default::default(),
             text_shortcuts: Default::default(),
+            custom_commands: Default::default(),
             dropdown: None,
             number_edit: None,
             number_preview: None,

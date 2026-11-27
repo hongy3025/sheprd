@@ -23,6 +23,7 @@ impl Label {
     pub(crate) const CLOSE: Self = Self::new("worktree-popover-close");
     pub(crate) const CLOSE_GROUP: Self = Self::new("worktree-popover-close-group");
     pub(crate) const COLLAPSE_GROUP: Self = Self::new("worktree-popover-collapse-group");
+    pub(crate) const CUSTOM_COMMAND: Self = Self::new("worktree-popover-custom-command");
     pub(crate) const DELETE_WORKTREE: Self = Self::new("worktree-popover-delete-worktree");
     pub(crate) const EXPAND_GROUP: Self = Self::new("worktree-popover-expand-group");
     pub(crate) const FAN_OUT: Self = Self::new("worktree-popover-fan-out");
@@ -198,9 +199,9 @@ pub(in crate::menu) fn layout(
 const WIDTH: f32 = 340.;
 
 /// What the popover adds around its grid (inset, border, and the grid's own
-/// padding), and around each caption (the tile's padding).
+/// padding), and around each caption (the tile's horizontal padding + 14px icon + 4px gap).
 const PANEL_INSET: f32 = 28.;
-const TILE_INSET: f32 = 8.;
+const TILE_INSET: f32 = 26.;
 const TILE_GAP: f32 = 6.;
 
 impl SheprdWindow {
@@ -408,17 +409,8 @@ impl SheprdWindow {
         let theme = &self.theme;
         let label = tile.label;
         let selected = tile.enabled && self.menu.workspace_selected == Some(tile.action);
-        let primary = tile.action == WorkspaceMenuAction::Dialog(WorkspaceAction::NewWorktree);
-        let ink = if primary && tile.enabled {
-            accent(theme)
-        } else {
-            rgb(theme.foreground)
-        };
-        let resting = if primary && tile.enabled {
-            Rgba { a: 0.16, ..ink }
-        } else {
-            rgb(theme.surface).blend(rgba((theme.foreground << 8) | 0x0f))
-        };
+        let ink = rgb(theme.foreground);
+        let resting = rgb(theme.surface).blend(rgba((theme.foreground << 8) | 0x0f));
         crate::accessibility::disabled(
             div()
                 .id(label.id())
@@ -430,14 +422,13 @@ impl SheprdWindow {
         .debug_selector(move || format!("workspace-menu-{}", label.english()))
         .flex_1()
         .min_w_0()
-        .min_h(px(64.))
+        .min_h(px(32.))
         .px(px(4.))
-        .py(px(10.))
+        .py(px(6.))
         .flex()
-        .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(6.))
+        .gap(px(4.))
         .rounded(px(crate::config::corners::CONTROL))
         .bg(if selected { rgb(theme.active) } else { resting })
         .text_color(ink)
@@ -446,7 +437,7 @@ impl SheprdWindow {
             tile_div.child(
                 svg()
                     .path(icon)
-                    .size(px(20.))
+                    .size(px(14.))
                     .flex_none()
                     .text_color(ink)
                     .debug_selector(move || format!("workspace-menu-icon-{}", label.english())),
@@ -455,7 +446,7 @@ impl SheprdWindow {
         .child(
             div()
                 .debug_selector(move || format!("workspace-menu-label-{}", label.english()))
-                .max_w_full()
+                .min_w_0()
                 .truncate()
                 .child(tile.caption()),
         )
@@ -484,11 +475,34 @@ impl SheprdWindow {
     ) -> Stateful<Div> {
         let theme = &self.theme;
         let selected = Some(action) == self.menu.workspace_selected;
+        let (id, selector, spoken, text): (ElementId, String, String, String) = match action {
+            WorkspaceMenuAction::CustomCommand(index) => {
+                let name = self
+                    .config
+                    .custom_commands
+                    .get(index)
+                    .map(|cmd| cmd.name.clone())
+                    .unwrap_or_else(|| label.text());
+                (
+                    ("workspace-menu-custom-command", index).into(),
+                    format!("workspace-menu-custom-command-{index}"),
+                    name.clone(),
+                    name,
+                )
+            }
+            _ => (
+                label.id().into(),
+                format!("workspace-menu-{}", label.english()),
+                label.spoken(),
+                label.text(),
+            ),
+        };
+        let label_selector = format!("workspace-menu-label-{}", label.english());
         div()
-            .id(label.id())
-            .debug_selector(move || format!("workspace-menu-{}", label.english()))
+            .id(id)
+            .debug_selector(move || selector.clone())
             .role(Role::MenuItem)
-            .aria_label(label.spoken())
+            .aria_label(spoken)
             .when(selected, |row| row.aria_active_descendant())
             .mx(px(2.))
             .min_h(px(self.config.ui.line_height() + 12.))
@@ -514,8 +528,8 @@ impl SheprdWindow {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .debug_selector(move || format!("workspace-menu-label-{}", label.english()))
-                    .child(label.text()),
+                    .debug_selector(move || label_selector.clone())
+                    .child(text),
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();

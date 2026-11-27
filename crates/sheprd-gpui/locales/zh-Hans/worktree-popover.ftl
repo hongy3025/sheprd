@@ -26,6 +26,8 @@ worktree-popover-run-script = 运行脚本
 worktree-popover-run-setup-script = 运行设置脚本
 worktree-popover-expand-group = 展开分组
 worktree-popover-collapse-group = 折叠分组
+worktree-popover-custom-command = 自定义命令
+worktree-popover-custom-command-failed = 运行 { $name } 失败：{ $error }
 worktree-popover-delete-worktree = 删除本地工作树
 
 worktree-popover-tile-new-worktree = 新建工作树

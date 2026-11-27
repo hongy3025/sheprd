@@ -6,6 +6,7 @@ use sheprd_client::Method;
 
 mod close;
 mod close_unconfirmed;
+mod custom_commands;
 mod dialog_layout;
 mod dispatch;
 mod en_xa;

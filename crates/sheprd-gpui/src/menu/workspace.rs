@@ -3,6 +3,7 @@
 //! requests to the daemon and report what came back.
 
 // i18n: migrated
+mod custom_commands;
 mod dispatch;
 mod kept;
 mod kept_worktrees;
@@ -682,6 +683,7 @@ impl SheprdWindow {
                 items.push((WorkspaceMenuAction::MoveToWindow, Label::MOVE_TO_WINDOW));
             }
             items.extend(self.teleport_items());
+            self.append_custom_command_items(&target.id, &mut items);
             return items;
         }
         let mut items = vec![if target.muted {
@@ -740,6 +742,7 @@ impl SheprdWindow {
                 (WorkspaceMenuAction::Collapse, Label::COLLAPSE_GROUP)
             });
         }
+        self.append_custom_command_items(&target.id, &mut items);
         if target.can_delete() {
             items.push((
                 Dialog(WorkspaceAction::DeleteWorktree),
@@ -747,6 +750,24 @@ impl SheprdWindow {
             ));
         }
         items
+    }
+
+    fn append_custom_command_items(
+        &self,
+        target_id: &str,
+        items: &mut Vec<(WorkspaceMenuAction, Label)>,
+    ) {
+        if self.selected_is_remote() || self.workspace_folder(target_id).is_none() {
+            return;
+        }
+        for (index, cmd) in self.config.custom_commands.iter().enumerate() {
+            if cmd.is_valid() {
+                items.push((
+                    WorkspaceMenuAction::CustomCommand(index),
+                    Label::CUSTOM_COMMAND,
+                ));
+            }
+        }
     }
 
     /// The collapsed set the sidebar paints for the selected endpoint.
@@ -963,6 +984,7 @@ impl SheprdWindow {
                 self.open_move_to_window(window, cx);
             }
             WorkspaceMenuAction::Script(kind) => self.run_workspace_script(kind, window, cx),
+            WorkspaceMenuAction::CustomCommand(index) => self.run_custom_command(index, window, cx),
             #[cfg(feature = "cloud")]
             WorkspaceMenuAction::SandboxImages => self.build_workspace_sandbox_images(window, cx),
             WorkspaceMenuAction::Orchestrator => {
