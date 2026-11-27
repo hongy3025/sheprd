@@ -4,6 +4,7 @@
 //! first time it shows that workspace, and saves it whenever it changes.
 use super::{Scope, groups::SavedLayout};
 use crate::state_file;
+use crate::window_ownership::SpaceKey;
 use gpui::{App, Global};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, path::PathBuf};
@@ -115,6 +116,53 @@ impl Layouts {
             .unwrap_or_default()
     }
 
+    /// The saved layout for one workspace, copied into a window only when
+    /// that window takes ownership of it.
+    pub(crate) fn saved(cx: &App, key: &Key) -> Option<SavedLayout> {
+        cx.try_global::<Self>()
+            .and_then(|layouts| layouts.layouts.get(key).cloned())
+    }
+
+    /// Resolves old host-only keys against the complete restored Space set.
+    /// Existing destination layouts and ambiguous mappings remain untouched.
+    pub(crate) fn migrate_legacy_scopes(&mut self, spaces: &[SpaceKey]) -> bool {
+        let candidates: Vec<(Scope, String, Scope)> = self
+            .layouts
+            .keys()
+            .filter_map(|(scope, workspace)| {
+                Scope::migrate_legacy(scope, workspace, spaces)
+                    .map(|target| (scope.clone(), workspace.clone(), target))
+            })
+            .collect();
+        let safe: Vec<_> = candidates
+            .iter()
+            .filter(|(legacy, workspace, target)| {
+                !self
+                    .layouts
+                    .contains_key(&(target.clone(), workspace.clone()))
+                    && !candidates
+                        .iter()
+                        .any(|(other_legacy, other_workspace, other_target)| {
+                            (legacy != other_legacy || workspace != other_workspace)
+                                && target == other_target
+                                && workspace == other_workspace
+                        })
+            })
+            .cloned()
+            .collect();
+        let mut changed = false;
+        for (legacy, workspace, target) in safe {
+            if let Some(layout) = self.layouts.remove(&(legacy, workspace.clone())) {
+                self.layouts.insert((target, workspace), layout);
+                changed = true;
+            }
+        }
+        if changed {
+            self.save();
+        }
+        changed
+    }
+
     /// Records `layout` for `key`; `None` forgets it. Writes only a change,
     /// and reads before claiming the global so an unchanged layout wakes
     /// nothing.
@@ -183,62 +231,4 @@ impl Layouts {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-    use super::*;
-
-    #[test]
-    fn saved_layouts_round_trip_and_damaged_files_are_refused() {
-        let layout = r#"{"groups":[{"pick":null,"share":0.5},{"pick":{"kind":"page","id":3},"share":0.5}],"active":1}"#;
-        let file = format!(
-            r#"{{"layouts":[{{"scope":"local:/x.sock","workspace":"w1","layout":{layout}}}]}}"#
-        );
-        let parsed = parse(file.as_bytes()).unwrap();
-        let key = (Scope::local("/x.sock".as_ref()), "w1".to_owned());
-        let saved = parsed.get(&key).unwrap();
-        assert_eq!(serde_json::to_string(saved).unwrap(), layout);
-        let bytes = serde_json::to_vec(&Saved {
-            layouts: vec![Entry {
-                scope: key.0.clone(),
-                workspace: key.1.clone(),
-                layout: saved.clone(),
-            }],
-        })
-        .unwrap();
-        assert_eq!(parse(&bytes).unwrap(), parsed);
-        for invalid in [
-            r#"{"layouts":[{"scope":"s","workspace":"","layout":{"groups":[{"pick":null,"share":1}],"active":0}}]}"#,
-            r#"{"layouts":[{"scope":"s","workspace":"w","layout":{"groups":[],"active":0}}]}"#,
-            r#"{"layouts":[{"scope":"s","workspace":"w","layout":{"groups":[{"pick":{"kind":"file","id":"x"},"share":1}],"active":0}}]}"#,
-            r#"{"layouts":"#,
-        ] {
-            assert!(parse(invalid.as_bytes()).is_err(), "{invalid}");
-        }
-    }
-
-    #[gpui::test]
-    fn records_write_changes_only_and_closed_workspaces_are_forgotten(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        let layout: SavedLayout =
-            serde_json::from_str(r#"{"groups":[{"pick":null,"share":1}],"active":0}"#).unwrap();
-        let scope = Scope::endpoint("local");
-        let (one, two) = (
-            (scope.clone(), "w1".to_owned()),
-            (Scope::endpoint("ssh:box"), "w1".to_owned()),
-        );
-        cx.update(|cx| {
-            // Forgetting what was never saved claims nothing.
-            Layouts::record(cx, &one, None);
-            assert!(!cx.has_global::<Layouts>());
-            Layouts::record(cx, &one, Some(layout.clone()));
-            Layouts::record(cx, &two, Some(layout.clone()));
-            assert_eq!(Layouts::snapshot(cx).len(), 2);
-            Layouts::forget_workspaces(cx, &scope, &["w1".to_owned()]);
-            let left = Layouts::snapshot(cx);
-            assert!(!left.contains_key(&one) && left.contains_key(&two));
-            Layouts::record(cx, &two, None);
-            assert!(Layouts::snapshot(cx).is_empty());
-        });
-    }
-}
+mod tests;

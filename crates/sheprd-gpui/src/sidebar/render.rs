@@ -13,7 +13,7 @@ use super::{
     row::{RowIcon, RowLift, RowTree},
     scaled, sidebar_width, sticky,
     tokens::{self, SpaceContext},
-    visible_workspace_entries, wash,
+    visible_owned, wash,
     workspaces::{displayed_workspace_status, workspace_badge, workspace_label, workspace_note},
 };
 use crate::direction::Logical;
@@ -237,7 +237,7 @@ impl SheprdWindow {
                     .then(|| crate::session_model::Sessions::front_of(keeper, session, kept_front))
                     .flatten();
                 let workspaces = &session.workspaces;
-                let entries = visible_workspace_entries(workspaces, collapsed_repos);
+                let entries = visible_owned(self, endpoint_index, workspaces, collapsed_repos);
                 let drag = self.workspace_drag.as_ref().filter(|drag| {
                     selected && drag.keeper == keeper && drag.previewing(workspaces)
                 });

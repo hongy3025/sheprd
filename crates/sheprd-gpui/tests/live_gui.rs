@@ -2,6 +2,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::disallowed_methods)]
 #[path = "../../test-support/sandbox.rs"]
 mod sandbox;
+#[path = "live_gui/space_window_ownership.rs"]
+mod space_window_ownership;
 
 #[cfg(target_os = "macos")]
 #[path = "support/clipboard_guard.rs"]
@@ -298,6 +300,7 @@ fn native_gui_live() {
     let (mut isolated, status) = retry_timeouts("native GUI", || launch_gui_live(&binary));
     assert!(status.success(), "GUI failed: {status}");
     let log = fs::read_to_string(isolated.sandbox.dir.join("gui.log")).unwrap();
+    space_window_ownership::verify(&log);
     assert!(
         log.contains("GUI integration PASS:"),
         "GUI exited without completing harness"

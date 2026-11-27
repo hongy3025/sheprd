@@ -4,6 +4,7 @@ use crate::protocol::{Call, Caller, Request};
 
 mod agent_sidebar;
 mod traces;
+mod window_directory;
 
 #[test]
 fn open_carries_its_folder_and_refuses_extra_fields() {

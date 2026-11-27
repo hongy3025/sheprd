@@ -55,8 +55,8 @@ fn window_requests_without_a_window_are_refused_by_code(cx: &mut gpui::TestAppCo
         assert!(matches!(
             window(call(WindowOp::List), cx),
             Response::App {
-                reply: Reply::Windows { windows }
-            } if windows.is_empty()
+                reply: Reply::WindowDirectory { entries }
+            } if entries.is_empty()
         ));
         // Identifiers are echoed in answers, so a control character is refused.
         let invalid = ui(
@@ -125,3 +125,4 @@ mod menu_bar;
 mod open;
 mod ui_agent_group;
 mod ui_panel;
+mod window_ownership;

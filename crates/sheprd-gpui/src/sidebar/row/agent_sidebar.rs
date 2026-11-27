@@ -146,8 +146,8 @@ pub(in crate::sidebar) fn pane_strip(
     cx: &RowContext<'_>,
 ) -> Option<(f32, Div)> {
     let show_tabs = summary.tab_count >= 2;
-    let show_dots = summary.pane_dots.len() >= 2
-        || summary.pane_dots.iter().any(|dot| dot.agent.is_some());
+    let show_dots =
+        summary.pane_dots.len() >= 2 || summary.pane_dots.iter().any(|dot| dot.agent.is_some());
     if (!show_tabs && !show_dots) || max_width <= 0. {
         return None;
     }
@@ -346,10 +346,7 @@ pub(in crate::sidebar) fn pane_strip(
 
 /// Secondary gray for status-text lines in Spaces and Agents so messages
 /// stay legible without overpowering workspace or agent titles.
-pub(in crate::sidebar) fn status_text_color(
-    is_message: bool,
-    theme: &crate::config::Theme,
-) -> u32 {
+pub(in crate::sidebar) fn status_text_color(is_message: bool, theme: &crate::config::Theme) -> u32 {
     if is_message {
         theme.ink(theme.dimmed(theme.foreground))
     } else {

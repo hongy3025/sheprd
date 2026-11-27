@@ -241,7 +241,16 @@ impl SheprdWindow {
         }
         let location = Location::Web { url };
         if self
-            .open_agent_tab(index, workspace, pane, &location, focus, window, cx)
+            .open_agent_tab(
+                index,
+                workspace,
+                sheprd_session::Keeper::Herdr1,
+                pane,
+                &location,
+                focus,
+                window,
+                cx,
+            )
             .is_none()
         {
             self.show_flash(Flash::warning(fl!("remote-browser-too-many-tabs")), cx);

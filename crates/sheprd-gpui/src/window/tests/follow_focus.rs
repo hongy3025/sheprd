@@ -1,5 +1,4 @@
-//! A daemon's snapshot reaching a background connection moves the window
-//! through the same tick that keeps it running.
+//! A daemon's snapshot from an unowned route cannot switch the window.
 use super::*;
 
 fn on_tab(tab: &str, revision: u64) -> sheprd_client::protocol::ClientShellSnapshot {
@@ -19,7 +18,7 @@ fn deliver(view: &SheprdWindow, snapshot: sheprd_client::protocol::ClientShellSn
 }
 
 #[gpui::test]
-fn the_tick_takes_the_window_to_the_host_a_focus_moved(cx: &mut gpui::TestAppContext) {
+fn the_tick_does_not_follow_focus_to_an_unowned_host(cx: &mut gpui::TestAppContext) {
     let (view, cx) = cx.add_window_view(|window, cx| {
         let mut view = fixture_window(window, cx);
         let mut homelab = crate::endpoint::Endpoint::new(
@@ -42,7 +41,10 @@ fn the_tick_takes_the_window_to_the_host_a_focus_moved(cx: &mut gpui::TestAppCon
             assert_eq!(view.selected_endpoint, 0, "connecting is not a focus");
             deliver(view, on_tab("t1", 2));
             view.tick(window, cx);
-            assert_eq!(view.selected_endpoint, 1);
+            assert_eq!(
+                view.selected_endpoint, 0,
+                "without a registered Space owner, don't change the selected route"
+            );
         });
     });
 }

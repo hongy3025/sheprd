@@ -47,15 +47,19 @@ impl SheprdWindow {
                     return None;
                 }
                 (
-                    crate::browser::scope(&self.endpoints[0]),
+                    crate::browser::workspace_scope(
+                        &self.endpoints[0],
+                        sheprd_session::Keeper::App,
+                    )
+                    .ok()?,
                     super::WORKSPACE.into(),
                 )
             }
         };
-        let index = self
-            .endpoints
-            .iter()
-            .position(|endpoint| crate::browser::scope(endpoint) == scope)?;
+        let index = self.endpoints.iter().position(|endpoint| {
+            crate::browser::workspace_scope(endpoint, sheprd_session::Keeper::App)
+                .is_ok_and(|candidate| candidate == scope)
+        })?;
         if !self.can_switch_endpoint(index) {
             return None;
         }
@@ -107,11 +111,11 @@ impl SheprdWindow {
                 let Some(stored) = store.get(*tab) else {
                     continue;
                 };
-                if !self
-                    .endpoints
-                    .iter()
-                    .any(|endpoint| crate::browser::scope(endpoint) == stored.scope)
-                {
+                if !self.endpoints.iter().any(|endpoint| {
+                    stored.scope.keeper() == Some(sheprd_session::Keeper::App)
+                        && crate::browser::workspace_scope(endpoint, sheprd_session::Keeper::App)
+                            .is_ok_and(|scope| scope == stored.scope)
+                }) {
                     continue;
                 }
                 panes.extend(shown.panes.terminals().into_iter().map(|terminal| {

@@ -39,7 +39,7 @@ fn request(
 fn a_core_terminal_caller_opens_in_the_workspace_of_its_tab(cx: &mut gpui::TestAppContext) {
     let (view, cx) = window(cx);
     view.update(cx, |view, cx| {
-        let scope = scope(&view.endpoints[0]);
+        let scope = crate::browser::core_scope(&view.endpoints[0]);
         let t1 = TerminalId::new("t1").unwrap();
         let location = Location::core_terminal(Panes::single(t1.clone()), false);
         let tab = Store::update(cx, |store| {

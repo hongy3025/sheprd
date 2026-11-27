@@ -1,7 +1,8 @@
 //! The app's browser tabs: which page each one shows and the workspace it
 //! belongs to. Herdr has no browser panes, so these live only in this client;
 //! every window shows the same tabs for a workspace, each with its own page.
-use super::{Editor, Location, WebUrl, zoom::Zoom};
+use super::{Editor, Location, Scope, WebUrl, zoom::Zoom};
+use crate::window_ownership::SpaceKey;
 use crate::{core_terminals::Host, i18n::fl};
 use crate::{reorder::Beside, state_file};
 use gpui::{App, Global};
@@ -64,34 +65,6 @@ impl From<TabId> for u64 {
 impl std::fmt::Display for TabId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.fmt(f)
-    }
-}
-
-/// The daemon a workspace ID belongs to. IDs are only unique within one
-/// daemon, so a local session and a saved host can both have a `w_1`.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub(crate) struct Scope(String);
-
-impl Scope {
-    /// A local daemon, named by the client socket the window connects to.
-    pub(crate) fn local(client_socket: &std::path::Path) -> Self {
-        Self(format!("local:{}", client_socket.display()))
-    }
-
-    /// Whether the daemon is on this computer.
-    pub(crate) fn is_local(&self) -> bool {
-        self.0.starts_with("local:")
-    }
-
-    /// A saved SSH host, named by its catalog ID.
-    pub(crate) fn endpoint(id: &str) -> Self {
-        Self(id.to_owned())
-    }
-
-    /// The scope as `tab list` reports a tab's host.
-    pub(crate) fn as_str(&self) -> &str {
-        &self.0
     }
 }
 
@@ -419,6 +392,55 @@ impl Store {
     /// Every tab of one host, in the order they were opened.
     pub(crate) fn in_scope<'a>(&'a self, scope: &'a Scope) -> impl Iterator<Item = &'a Tab> + 'a {
         self.tabs.iter().filter(move |tab| &tab.scope == scope)
+    }
+
+    /// Re-qualifies a saved host-only tab scope when its workspace has one
+    /// route/backend owner and the destination has no tabs for that workspace.
+    pub(crate) fn migrate_legacy_scopes(&mut self, spaces: &[SpaceKey]) -> bool {
+        let mut candidates: Vec<(Scope, String, Scope)> = Vec::new();
+        for tab in &self.tabs {
+            if candidates
+                .iter()
+                .any(|(scope, workspace, _)| scope == &tab.scope && workspace == &tab.workspace_id)
+            {
+                continue;
+            }
+            if let Some(target) = Scope::migrate_legacy(&tab.scope, &tab.workspace_id, spaces) {
+                candidates.push((tab.scope.clone(), tab.workspace_id.clone(), target));
+            }
+        }
+
+        let safe: Vec<_> = candidates
+            .iter()
+            .filter(|(legacy, workspace, target)| {
+                !self
+                    .tabs
+                    .iter()
+                    .any(|tab| tab.scope == *target && tab.workspace_id == *workspace)
+                    && !candidates
+                        .iter()
+                        .any(|(other_legacy, other_workspace, other_target)| {
+                            (legacy != other_legacy || workspace != other_workspace)
+                                && target == other_target
+                                && workspace == other_workspace
+                        })
+            })
+            .cloned()
+            .collect();
+
+        let mut changed = false;
+        for tab in &mut self.tabs {
+            if let Some((_, _, target)) = safe.iter().find(|(legacy, workspace, _)| {
+                legacy == &tab.scope && workspace == &tab.workspace_id
+            }) {
+                tab.scope = target.clone();
+                changed = true;
+            }
+        }
+        if changed {
+            self.save();
+        }
+        changed
     }
 
     /// The workspace's VS Code tab, if it has one.

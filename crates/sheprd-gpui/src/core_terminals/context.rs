@@ -211,8 +211,15 @@ impl SheprdWindow {
 
     /// The endpoint whose workspaces `scope` names.
     fn endpoint_of_scope(&self, scope: &crate::browser::Scope) -> Option<usize> {
-        self.endpoints
-            .iter()
-            .position(|endpoint| crate::browser::scope(endpoint) == *scope)
+        let keeper = scope.keeper();
+        self.endpoints.iter().position(|endpoint| {
+            keeper.map_or_else(
+                || crate::browser::host_scope(endpoint) == *scope,
+                |keeper| {
+                    crate::browser::workspace_scope(endpoint, keeper)
+                        .is_ok_and(|candidate| candidate == *scope)
+                },
+            )
+        })
     }
 }

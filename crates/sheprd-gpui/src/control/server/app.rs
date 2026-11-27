@@ -8,9 +8,22 @@ use crate::{
     constants::APP_VERSION,
     control::protocol::{
         Call, Caller, ErrorCode, PROTOCOL_VERSION, Response,
-        app::{AppOp, CommandOp, FontSize, HostInfo, Reply, Status, UiOp, WindowInfo, WindowOp},
+        app::{
+            AppOp, CommandOp, FontSize, HostInfo, Reply, Status, UiOp, WindowDirectoryEntry,
+            WindowInfo, WindowOp,
+        },
     },
     controls::{COMMANDS, Command},
+    window::{
+        ownership::{
+            activate_window_record, close_window_record, navigate_space_owner, resolve_space_group,
+        },
+        rename::{apply_window_title, begin_destroy_record_in},
+    },
+    window_ownership::{
+        Error as OwnershipError, LogicalWindowId, SessionRoute, SpaceKey, clean_title,
+    },
+    window_state::WindowState,
 };
 use gpui::{App, Window, px, size};
 use sheprd_client::ConnectTarget;
@@ -214,14 +227,329 @@ fn new_window_target(caller: &Caller, cx: &mut App) -> Result<ConnectTarget, Res
         .unwrap_or(ConnectTarget::Local))
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum SpaceResolutionError {
+    Missing,
+    Ambiguous,
+}
+
+fn select_space_key<'a>(
+    keys: impl IntoIterator<Item = &'a SpaceKey>,
+    id: &str,
+    host: Option<&str>,
+    matches_host: impl Fn(&SpaceKey, &str) -> bool,
+) -> Result<SpaceKey, SpaceResolutionError> {
+    let mut found = None;
+    for key in keys.into_iter().filter(|key| key.workspace_id == id) {
+        if host.is_some_and(|host| !matches_host(key, host)) {
+            continue;
+        }
+        if found.is_some() {
+            return Err(SpaceResolutionError::Ambiguous);
+        }
+        found = Some((*key).clone());
+    }
+    found.ok_or(SpaceResolutionError::Missing)
+}
+
+fn route_id_matches_host(route: &SessionRoute, host: &str) -> bool {
+    match route {
+        SessionRoute::HerdrRemote { endpoint_id, .. }
+        | SessionRoute::CoreRemote { endpoint_id } => endpoint_id == host,
+        SessionRoute::HerdrLocal { .. } | SessionRoute::CoreLocal { .. } => {
+            host == crate::endpoint::LOCAL
+        }
+    }
+}
+
+fn caller_window_matches_owner(
+    owner: LogicalWindowId,
+    caller_window: Option<LogicalWindowId>,
+) -> bool {
+    caller_window == Some(owner)
+}
+
+fn caller_logical_window(caller: &Caller, cx: &App) -> Result<Option<LogicalWindowId>, Response> {
+    let Some(runtime_id) = caller.window else {
+        return Ok(None);
+    };
+    let handle = MainWindow::all(cx)
+        .into_iter()
+        .find(|handle| handle.window_id().as_u64() == runtime_id)
+        .ok_or_else(|| {
+            Response::error(ErrorCode::NotFound, "The named runtime window is not open")
+        })?;
+    let logical_id = cx
+        .try_global::<WindowState>()
+        .and_then(|state| state.logical_id_for(handle.window_id()))
+        .ok_or_else(|| {
+            Response::error(
+                ErrorCode::NotFound,
+                "The named window has no logical record",
+            )
+        })?;
+    Ok(Some(logical_id))
+}
+
+fn selected_space_key(id: &str, host: Option<&str>, cx: &App) -> Result<SpaceKey, Response> {
+    let Some(state) = cx.try_global::<WindowState>() else {
+        return Err(Response::error(
+            ErrorCode::NoWindow,
+            "No logical windows are available",
+        ));
+    };
+    match select_space_key(state.owned_space_keys(), id, host, |key, host| {
+        route_id_matches_host(&key.route, host)
+    }) {
+        Ok(key) => Ok(key),
+        Err(SpaceResolutionError::Missing) => Err(Response::error(
+            ErrorCode::NotFound,
+            "No owned Space matches that ID and host",
+        )),
+        Err(SpaceResolutionError::Ambiguous) => Err(Response::error(
+            ErrorCode::InvalidRequest,
+            if host.is_some() {
+                "The Space ID is still ambiguous on that host"
+            } else {
+                "The Space ID is ambiguous; specify --host"
+            },
+        )),
+    }
+}
+
+fn ownership_error(error: OwnershipError) -> Response {
+    let code = match error {
+        OwnershipError::LinkedSpaceCannotMove
+        | OwnershipError::InvalidSpaceGroup
+        | OwnershipError::AmbiguousWorktreeGroup
+        | OwnershipError::DuplicateWorkspace
+        | OwnershipError::KeeperMismatch => ErrorCode::InvalidRequest,
+        OwnershipError::WorkspaceUnavailable | OwnershipError::MissingOwner => {
+            ErrorCode::WorkspaceNotFound
+        }
+        OwnershipError::WindowUnavailable => ErrorCode::NotFound,
+        OwnershipError::MainWindow => ErrorCode::InvalidRequest,
+        OwnershipError::UnsupportedRoute => ErrorCode::Unsupported,
+        _ => ErrorCode::Failed,
+    };
+    Response::error(code, error.to_string())
+}
+
+fn window_directory(cx: &App) -> Response {
+    let entries = cx
+        .try_global::<WindowState>()
+        .map(|state| {
+            let mut entries = state
+                .records()
+                .iter()
+                .map(|record| WindowDirectoryEntry {
+                    logical_id: record.id.as_u64(),
+                    runtime_id: state.runtime_id_for(record.id).map(|id| id.as_u64()),
+                    main: record.main,
+                    open: record.open,
+                    title: record
+                        .custom_title
+                        .clone()
+                        .or_else(|| state.live_title(record.id).map(str::to_owned))
+                        .unwrap_or_else(|| format!("Window {}", record.id)),
+                })
+                .collect::<Vec<_>>();
+            entries.sort_by_key(|entry| entry.logical_id);
+            entries
+        })
+        .unwrap_or_default();
+    Response::App {
+        reply: Reply::WindowDirectory { entries },
+    }
+}
+
+fn open_logical_window(logical_id: u64, cx: &mut App) -> Response {
+    let Some(logical_id) = LogicalWindowId::from_u64(logical_id) else {
+        return Response::error(ErrorCode::InvalidRequest, "Invalid logical window ID");
+    };
+    match activate_window_record(logical_id, cx) {
+        Ok(runtime_id) => Response::done(format!(
+            "Opened logical window {} (runtime {})",
+            logical_id.as_u64(),
+            runtime_id.as_u64()
+        )),
+        Err(error) => Response::error(ErrorCode::NotFound, error.to_string()),
+    }
+}
+
+fn close_calling_window(caller: &Caller, cx: &mut App) -> Response {
+    let handle = match window_for(caller, cx) {
+        Ok(handle) => handle,
+        Err(response) => return response,
+    };
+    let runtime_id = handle.window_id();
+    let Some(logical_id) = cx
+        .try_global::<WindowState>()
+        .and_then(|state| state.logical_id_for(runtime_id))
+    else {
+        return Response::error(ErrorCode::NotFound, "The window has no logical record");
+    };
+    match close_window_record(logical_id, runtime_id, cx) {
+        Ok(()) => Response::done(format!("Closed logical window {}", logical_id.as_u64())),
+        Err(error) => Response::error(ErrorCode::Failed, error.to_string()),
+    }
+}
+
+fn destroy_logical_window(id: u64, caller: &Caller, cx: &mut App) -> Response {
+    let Some(id) = LogicalWindowId::from_u64(id) else {
+        return Response::error(ErrorCode::InvalidRequest, "Invalid logical window ID");
+    };
+    let Some(record) = cx
+        .try_global::<WindowState>()
+        .and_then(|state| state.record(id))
+    else {
+        return Response::error(ErrorCode::NotFound, "No logical window has that ID");
+    };
+    if record.main {
+        return ownership_error(OwnershipError::MainWindow);
+    }
+    let host = match window_for(caller, cx) {
+        Ok(host) => host,
+        Err(response) => return response,
+    };
+    if !begin_destroy_record_in(id, Some(host.window_id()), cx) {
+        return Response::error(
+            ErrorCode::WindowBusy,
+            "Could not open the destroy confirmation in the selected window",
+        );
+    }
+    Response::done(format!(
+        "Opened confirmation to destroy logical window {}",
+        id.as_u64()
+    ))
+}
+
+fn rename_calling_window(caller: &Caller, title: Option<String>, cx: &mut App) -> Response {
+    in_window(caller, cx, move |view, _, window_cx| {
+        let Some(id) = view.logical_window_id else {
+            return Response::error(ErrorCode::NoWindow, "The window has no logical record");
+        };
+        let set = title.is_some();
+        window_cx.defer(move |cx| {
+            if let Err(error) = apply_window_title(id, title, cx) {
+                tracing::warn!(%error, "Cannot update logical window title");
+            }
+        });
+        Response::done(if set {
+            "Window title updated"
+        } else {
+            "Window title reset"
+        })
+    })
+}
+
+fn focus_space(caller: &Caller, id: &str, host: Option<&str>, cx: &mut App) -> Response {
+    let key = match selected_space_key(id, host, cx) {
+        Ok(key) => key,
+        Err(response) => return response,
+    };
+    let Some(owner) = cx
+        .try_global::<WindowState>()
+        .and_then(|state| state.owner(&key))
+    else {
+        return Response::error(ErrorCode::WorkspaceNotFound, "The Space has no owner");
+    };
+    let caller_window = match caller_logical_window(caller, cx) {
+        Ok(window) => window,
+        Err(response) => return response,
+    };
+    if caller.window.is_some() && !caller_window_matches_owner(owner, caller_window) {
+        return Response::error(
+            ErrorCode::InvalidRequest,
+            "The named window does not own that Space",
+        );
+    }
+    let target = crate::navigation::OwnedNavigationTarget::Workspace(key.workspace_id.clone());
+    match navigate_space_owner(key, target, cx) {
+        Ok(runtime_id) => Response::done(format!(
+            "Focused Space in logical window {} (runtime {})",
+            owner.as_u64(),
+            runtime_id.as_u64()
+        )),
+        Err(error) => Response::error(ErrorCode::Failed, error.to_string()),
+    }
+}
+
+fn move_space(
+    caller: &Caller,
+    primary: &str,
+    host: Option<&str>,
+    destination: u64,
+    cx: &mut App,
+) -> Response {
+    let Some(destination) = LogicalWindowId::from_u64(destination) else {
+        return Response::error(ErrorCode::InvalidRequest, "Invalid destination window ID");
+    };
+    let key = match selected_space_key(primary, host, cx) {
+        Ok(key) => key,
+        Err(response) => return response,
+    };
+    let Some(state) = cx.try_global::<WindowState>() else {
+        return Response::error(ErrorCode::NoWindow, "No logical windows are available");
+    };
+    let Some(owner) = state.owner(&key) else {
+        return Response::error(ErrorCode::WorkspaceNotFound, "The Space has no owner");
+    };
+    if state.record(destination).is_none() {
+        return Response::error(ErrorCode::NotFound, "No destination window has that ID");
+    }
+    if destination == owner {
+        return Response::error(
+            ErrorCode::InvalidRequest,
+            "The destination window already owns that Space",
+        );
+    }
+    let caller_window = match caller_logical_window(caller, cx) {
+        Ok(window) => window,
+        Err(response) => return response,
+    };
+    if caller.window.is_some() && !caller_window_matches_owner(owner, caller_window) {
+        return Response::error(
+            ErrorCode::InvalidRequest,
+            "The named window does not own that Space",
+        );
+    }
+    let Some(runtime_id) = state.runtime_id_for(owner) else {
+        return Response::error(
+            ErrorCode::NoWindow,
+            "Open the owning window before moving its Space",
+        );
+    };
+    let Some(handle) = MainWindow::all(cx)
+        .into_iter()
+        .find(|handle| handle.window_id() == runtime_id)
+    else {
+        return Response::error(ErrorCode::NoWindow, "The owning window is not open");
+    };
+    handle
+        .update(cx, |view, _, view_cx| {
+            if view.logical_window_id != Some(owner) {
+                return Response::error(ErrorCode::NotFound, "The Space owner changed");
+            }
+            let group = match resolve_space_group(view, &key) {
+                Ok(group) => group,
+                Err(error) => return ownership_error(error),
+            };
+            match view.move_space_group(&group, destination, view_cx) {
+                Ok(()) => Response::done(format!(
+                    "Moved Space group to logical window {}",
+                    destination.as_u64()
+                )),
+                Err(error) => Response::error(ErrorCode::Failed, error.to_string()),
+            }
+        })
+        .unwrap_or_else(|_| Response::error(ErrorCode::NoWindow, "The owning window closed"))
+}
+
 pub(super) fn window(call: Call<WindowOp>, cx: &mut App) -> Response {
     let caller = &call.caller;
     match call.op {
-        WindowOp::List => Response::App {
-            reply: Reply::Windows {
-                windows: windows(cx),
-            },
-        },
+        WindowOp::List => window_directory(cx),
         WindowOp::Alerts => in_window(caller, cx, |view, _, _| Response::App {
             reply: Reply::Alerts {
                 alerts: view.alert_infos(),
@@ -247,6 +575,22 @@ pub(super) fn window(call: Call<WindowOp>, cx: &mut App) -> Response {
             // Opened after this answer; a failure is only logged.
             Response::done("Asked for a new window; `window list` shows it once open")
         }
+        WindowOp::Open { logical_id } => open_logical_window(logical_id, cx),
+        WindowOp::MoveSpace {
+            primary,
+            destination,
+            host,
+        } => move_space(caller, &primary, host.as_deref(), destination, cx),
+        WindowOp::Close => close_calling_window(caller, cx),
+        WindowOp::Destroy { logical_id } => destroy_logical_window(logical_id, caller, cx),
+        WindowOp::Rename { title } => {
+            let Some(title) = clean_title(&title) else {
+                return Response::error(ErrorCode::InvalidRequest, "Invalid window title");
+            };
+            rename_calling_window(caller, Some(title), cx)
+        }
+        WindowOp::ResetTitle => rename_calling_window(caller, None, cx),
+        WindowOp::FocusSpace { space, host } => focus_space(caller, &space, host.as_deref(), cx),
         WindowOp::Focus => match window_for(caller, cx) {
             Ok(handle) => {
                 activate(&handle, cx);

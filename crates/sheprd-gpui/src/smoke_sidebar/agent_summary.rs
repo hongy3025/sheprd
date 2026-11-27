@@ -127,11 +127,7 @@ pub(super) async fn run(handle: WindowHandle<SheprdWindow>, cx: &mut AsyncApp) -
             .downcast::<SheprdWindow>()
             .map_err(|_| anyhow!("unexpected root"))?;
         let recap_label = crate::i18n::fl!("sidebar-agent-recap-available");
-        if cx
-            .global::<PaintedProbes>()
-            .0
-            .contains_key(&recap_label)
-        {
+        if cx.global::<PaintedProbes>().0.contains_key(&recap_label) {
             bail!("unexpected recap pill rendered in agents sidebar");
         }
         let opened = view.update(cx, |view, cx| {

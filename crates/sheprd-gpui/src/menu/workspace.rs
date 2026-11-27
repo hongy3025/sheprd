@@ -6,6 +6,7 @@
 mod dispatch;
 mod kept;
 mod kept_worktrees;
+mod move_to_window;
 pub(super) mod popover;
 mod render;
 mod requests;
@@ -20,6 +21,7 @@ pub(crate) use kept_worktrees::Landing as KeptLanding;
 pub(crate) use kept_worktrees::{KeptDone, remove_kept_checkout_on};
 
 use super::{Page, WorkspaceAction, WorkspaceMenuAction, state::Deletion};
+use crate::window_ownership::SpaceGroup;
 use crate::{SheprdWindow, dialog_input::DialogInput, i18n::fl};
 use gpui::{prelude::*, *};
 use popover::Label;
@@ -50,6 +52,7 @@ pub(crate) struct WorkspaceTarget {
     /// Whether the user muted the workspace's notifications when the menu
     /// opened, which picks what the toggle in its header does.
     pub(super) muted: bool,
+    pub(super) move_group: Option<SpaceGroup>,
 }
 
 /// How a worktree request tells the daemon which repository it is for.
@@ -95,6 +98,7 @@ impl WorkspaceTarget {
             source: Source::of(workspace),
             keeper: sheprd_session::Keeper::Herdr1,
             muted: false,
+            move_group: None,
         }
     }
 
@@ -493,6 +497,15 @@ impl SheprdWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.refresh_space_ownership(cx);
+        let keeper = if self.is_kept_workspace(id) {
+            sheprd_session::Keeper::App
+        } else {
+            sheprd_session::Keeper::Herdr1
+        };
+        if !self.owns_space(self.selected_endpoint, keeper, id) {
+            return;
+        }
         if self.menu.page.is_none() && self.is_kept_workspace(id) {
             self.open_kept_workspace_menu(id, anchor, window, cx);
             return;
@@ -514,10 +527,12 @@ impl SheprdWindow {
             self.endpoints[self.selected_endpoint].generation,
         );
         let muted = self.muted_on_selected(crate::notification_mutes::Scope::Workspace, id, cx);
-        self.menu.target = Some(WorkspaceTarget {
+        let mut target = WorkspaceTarget {
             muted,
             ..WorkspaceTarget::new(snapshot, workspace)
-        });
+        };
+        target.move_group = move_to_window::group_for(self, keeper, id);
+        self.menu.target = Some(target);
         self.menu.anchor = anchor;
         self.menu.page = Some(Page::Workspace);
         self.refresh_workspace_pr();
@@ -663,6 +678,9 @@ impl SheprdWindow {
                 self.checkpoint_checkout().is_some(),
                 self.fan_out_item(),
             );
+            if target.move_group.is_some() {
+                items.push((WorkspaceMenuAction::MoveToWindow, Label::MOVE_TO_WINDOW));
+            }
             items.extend(self.teleport_items());
             return items;
         }
@@ -679,6 +697,9 @@ impl SheprdWindow {
         }
         items.push((Dialog(WorkspaceAction::Rename), Label::RENAME));
         items.extend(self.teleport_items());
+        if target.move_group.is_some() {
+            items.push((WorkspaceMenuAction::MoveToWindow, Label::MOVE_TO_WINDOW));
+        }
         items.push((Dialog(WorkspaceAction::Close), target.close_label()));
         if self.checkpoint_checkout().is_some() {
             items.push((WorkspaceMenuAction::Checkpoints, Label::CHECKPOINTS));
@@ -938,6 +959,9 @@ impl SheprdWindow {
             WorkspaceMenuAction::ClearTeleported => self.clear_teleport_mark(window, cx),
             WorkspaceMenuAction::Checkpoints => self.open_checkpoints(window, cx),
             WorkspaceMenuAction::FanOut => self.open_fan_out(window, cx),
+            WorkspaceMenuAction::MoveToWindow => {
+                self.open_move_to_window(window, cx);
+            }
             WorkspaceMenuAction::Script(kind) => self.run_workspace_script(kind, window, cx),
             #[cfg(feature = "cloud")]
             WorkspaceMenuAction::SandboxImages => self.build_workspace_sandbox_images(window, cx),

@@ -155,7 +155,7 @@ impl PressedLink {
 impl SheprdWindow {
     fn link_cell_at(&self, position: Point<Pixels>) -> Option<LinkCell> {
         if self.menu.page.is_some()
-            || !self.live.surface_ready()
+            || !self.surface_ready_for_owner()
             || !self.bounds.contains(&position)
         {
             return None;
@@ -172,7 +172,7 @@ impl SheprdWindow {
 
     pub(crate) fn terminal_hyperlink_at(&self, position: Point<Pixels>) -> bool {
         if self.menu.page.is_some()
-            || !self.live.surface_ready()
+            || !self.surface_ready_for_owner()
             || !self.bounds.contains(&position)
         {
             return false;

@@ -327,6 +327,10 @@ impl ConnectionBridge {
             .dialog_response
             .as_mut()
             .and_then(|(_, result)| result.take());
+        let workspace_creation_response = state
+            .workspace_creation_response
+            .as_mut()
+            .and_then(|(_, result)| result.take());
         let notifications = std::mem::take(&mut state.notifications);
         let notifications_lost = std::mem::take(&mut state.notifications_lost);
         let sounds = std::mem::take(&mut state.sound_events);
@@ -355,6 +359,9 @@ impl ConnectionBridge {
         update.bells = bells;
         if let Some((_, result)) = &mut update.dialog_response {
             *result = response;
+        }
+        if let Some((_, result)) = &mut update.workspace_creation_response {
+            *result = workspace_creation_response;
         }
         Some(update)
     }
@@ -399,6 +406,27 @@ impl ConnectionBridge {
             .ok_or(crate::Error::NotConnected)?
             .request(boot_id, method, params)?;
         state.dialog_response = Some((id.clone(), None));
+        Ok(id)
+    }
+
+    /// Queues a new workspace in a response slot separate from dialogs, so a
+    /// later dialog cannot hide which window initiated its creation.
+    pub(crate) fn request_workspace_creation(
+        &self,
+        boot_id: &str,
+        method: Method,
+        params: serde_json::Value,
+    ) -> crate::Result<String> {
+        let mut state = self
+            .inbox
+            .try_lock()
+            .map_err(|_| crate::Error::ConnectionBusy)?;
+        let id = self
+            .handle
+            .as_ref()
+            .ok_or(crate::Error::NotConnected)?
+            .request(boot_id, method, params)?;
+        state.workspace_creation_response = Some((id.clone(), None));
         Ok(id)
     }
 

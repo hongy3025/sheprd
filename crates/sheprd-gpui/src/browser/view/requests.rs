@@ -1,6 +1,6 @@
 //! Browser tabs a control request asks for, through the Unix control socket.
 
-use super::scope;
+use super::workspace_scope;
 use crate::{
     SheprdWindow,
     browser::{
@@ -21,13 +21,15 @@ impl SheprdWindow {
         &self,
         target: &Target<'_>,
         strict: bool,
-    ) -> Option<(usize, String)> {
+    ) -> Option<(usize, String, sheprd_session::Keeper)> {
         // A herdr-core terminal outside any Herdr workspace is in the
         // workspace of the tab holding it.
         if target.workspace.is_none()
             && let Some(terminal) = target.terminal
         {
-            return self.core_control_target(terminal);
+            return self
+                .core_control_target(terminal)
+                .map(|(index, workspace)| (index, workspace, sheprd_session::Keeper::App));
         }
         self.endpoints
             .iter()
@@ -60,7 +62,7 @@ impl SheprdWindow {
                     .workspaces
                     .iter()
                     .any(|candidate| candidate.workspace_id == workspace)
-                    .then(|| (index, workspace.to_owned()))
+                    .then(|| (index, workspace.to_owned(), sheprd_session::Keeper::Herdr1))
             })
     }
 
@@ -79,10 +81,10 @@ impl SheprdWindow {
             Holder::Tab(tab) => tab,
         };
         let (scope, workspace) = self.core_terminals.tab_workspace(tab)?;
-        let index = self
-            .endpoints
-            .iter()
-            .position(|endpoint| &super::scope(endpoint) == scope)?;
+        let index = self.endpoints.iter().position(|endpoint| {
+            workspace_scope(endpoint, sheprd_session::Keeper::App)
+                .is_ok_and(|candidate| &candidate == scope)
+        })?;
         Some((index, workspace.to_owned()))
     }
 
@@ -98,7 +100,7 @@ impl SheprdWindow {
             Holder::Fallback => None,
         };
         Some(placed.map_or_else(
-            || scope(&self.endpoints[self.selected_endpoint]),
+            || crate::browser::core_scope(&self.endpoints[self.selected_endpoint]),
             |(placed, _)| placed.clone(),
         ))
     }
@@ -108,7 +110,7 @@ impl SheprdWindow {
     pub(crate) fn core_pane_scope(&self, pane: &str) -> Option<Scope> {
         if pane.starts_with("core@") {
             return self.endpoints.iter().find_map(|endpoint| {
-                let scope = scope(endpoint);
+                let scope = crate::browser::host_scope(endpoint);
                 self.core_terminals
                     .browser_terminal(&scope, pane)
                     .map(|_| scope)
@@ -148,7 +150,7 @@ impl SheprdWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Placed> {
-        let (index, workspace) = self.control_target(target, strict)?;
+        let (index, workspace, keeper) = self.control_target(target, strict)?;
         let Opening {
             location,
             focus,
@@ -157,11 +159,14 @@ impl SheprdWindow {
         // Splitting needs the workspace's groups on screen: a workspace the
         // window does not show yet gets an ordinary tab.
         let besides = placement == Placement::Beside
-            && self.browser_key() == Some((scope(&self.endpoints[index]), workspace.clone()));
+            && workspace_scope(&self.endpoints[index], keeper)
+                .ok()
+                .is_some_and(|scope| self.browser_key() == Some((scope, workspace.clone())));
         let origin = target.origin();
         let opened = self.open_agent_tab(
             index,
             &workspace,
+            keeper,
             origin.as_deref(),
             location,
             focus && !besides,
@@ -280,11 +285,15 @@ impl SheprdWindow {
     /// The endpoint of this window whose live snapshot lists `workspace` of
     /// `scope`, whether or not the window shows it now.
     pub(crate) fn endpoint_showing(&self, scope: &Scope, workspace: &str) -> Option<usize> {
+        let keeper = scope.keeper()?;
+        if keeper != sheprd_session::Keeper::Herdr1 {
+            return None;
+        }
         self.endpoints
             .iter()
             .enumerate()
             .find_map(|(index, endpoint)| {
-                if &super::scope(endpoint) != scope {
+                if workspace_scope(endpoint, keeper).ok().as_ref() != Some(scope) {
                     return None;
                 }
                 let live = if index == self.selected_endpoint {

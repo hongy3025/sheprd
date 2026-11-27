@@ -34,11 +34,17 @@ impl Stores {
         fn read<T: Default>(personal: bool, load: impl FnOnce() -> T) -> T {
             if personal { load() } else { T::default() }
         }
-        let browser_tabs = if personal {
+        let mut browser_tabs = if personal {
             crate::browser::Store::load()?
         } else {
             crate::browser::Store::default()
         };
+        let window_state = personal.then(crate::window_state::WindowState::load);
+        let mut group_layouts = read(personal, crate::browser::Layouts::load);
+        if let Some(window_state) = &window_state {
+            let spaces = window_state.space_keys();
+            migrate_legacy_browser_scopes(&spaces, &mut browser_tabs, &mut group_layouts);
+        }
         let mut notification_mutes = read(personal, crate::notification_mutes::Mutes::load);
         // A closed Herdr 2 tab's ID can come back on a new tab after a restart:
         // its mute goes first.
@@ -54,7 +60,7 @@ impl Stores {
             chat_modes: read(personal, crate::chat::modes::Remembered::load),
             dispatch_history: read(personal, crate::dispatch::History::load),
             fan_out_journal: read(personal, crate::fan_out::Journal::load),
-            group_layouts: read(personal, crate::browser::Layouts::load),
+            group_layouts,
             #[cfg(windows)]
             jump_list: personal.then(crate::jump_list::JumpList::load),
             keychain_grants: read(personal, crate::usage::KeychainGrants::load),
@@ -65,15 +71,22 @@ impl Stores {
             // Whether the launcher is installed is read once here, never
             // while a window opens.
             taskbar: crate::taskbar::Taskbar::load(),
-            window_state: personal.then(crate::window_state::WindowState::load),
+            window_state,
             worktree_landing: read(personal, crate::worktree_landing::Remembered::load),
             worktree_notes: read(personal, crate::worktree_notes::Notes::load),
         })
     }
 
-    /// How many main windows the last session had open.
-    pub(crate) fn window_count(&self) -> usize {
-        self.window_state.as_ref().map_or(1, |state| state.count())
+    pub(crate) fn startup_records(
+        &self,
+    ) -> Vec<(
+        crate::window_ownership::WindowRecord,
+        Option<crate::window_state::Geometry>,
+    )> {
+        self.window_state.as_ref().map_or_else(
+            crate::window_state::WindowState::default_startup_records,
+            crate::window_state::WindowState::startup_records,
+        )
     }
 
     pub(crate) fn install(self, cx: &mut App) {
@@ -101,3 +114,15 @@ impl Stores {
         }
     }
 }
+
+fn migrate_legacy_browser_scopes(
+    spaces: &[crate::window_ownership::SpaceKey],
+    browser_tabs: &mut crate::browser::Store,
+    group_layouts: &mut crate::browser::Layouts,
+) {
+    browser_tabs.migrate_legacy_scopes(spaces);
+    group_layouts.migrate_legacy_scopes(spaces);
+}
+
+#[cfg(test)]
+mod tests;

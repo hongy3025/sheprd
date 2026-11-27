@@ -3,7 +3,7 @@
 
 use crate::{
     SheprdWindow,
-    browser::{Location, Scope, Store, scope},
+    browser::{Location, Scope, Store, core_scope},
     session_model::Sessions,
 };
 use gpui::App;
@@ -32,7 +32,7 @@ impl SheprdWindow {
         let mut checkouts_changed = false;
         let mut built = Vec::new();
         if let Some(index) = self.core_host() {
-            let scope = scope(&self.endpoints[index]);
+            let scope = core_scope(&self.endpoints[index]);
             self.keep_default_workspace(self.live_at(index).missing_installation, &scope, cx);
             let mut folders: Vec<String> =
                 cx.try_global::<Store>().map_or_else(Vec::new, |store| {
@@ -73,7 +73,7 @@ impl SheprdWindow {
             if !endpoint.connection.target.is_remote() || !endpoint.enabled {
                 continue;
             }
-            let scope = scope(endpoint);
+            let scope = core_scope(endpoint);
             let host = super::Host::of(&scope);
             // A first shell that failed leaves no workspace behind, so it is
             // tried again, once that host's core may be dialled again.
@@ -146,7 +146,7 @@ impl SheprdWindow {
         self.endpoints
             .iter()
             .filter(|endpoint| endpoint.connection.target.is_remote())
-            .map(scope)
+            .map(core_scope)
             .filter(|scope| {
                 store.kept_workspaces(scope).next().is_some()
                     || self.core_terminals.shown.as_ref().is_some_and(|(tab, _)| {
@@ -270,7 +270,7 @@ impl SheprdWindow {
         let Some(index) = self.core_host() else {
             return;
         };
-        let scope = scope(&self.endpoints[index]);
+        let scope = core_scope(&self.endpoints[index]);
         let sessions = &mut self.core_terminals.sessions;
         sessions.retain(|(known, _)| *known != scope);
         sessions.insert(0, (scope, Arc::new(session)));
@@ -316,7 +316,7 @@ impl SheprdWindow {
         &self,
         index: usize,
     ) -> Option<crate::sidebar::CoreAgents<'_>> {
-        let scope = scope(self.endpoints.get(index)?);
+        let scope = core_scope(self.endpoints.get(index)?);
         let session = self.core_terminals.session_of(&scope)?;
         let host = super::Host::of(&scope);
         // The pane in use only marks this host's agent: IDs repeat across
@@ -357,7 +357,7 @@ impl SheprdWindow {
         } else {
             &self.endpoints[index].live
         };
-        let scope = scope(&self.endpoints[index]);
+        let scope = core_scope(&self.endpoints[index]);
         let core = self.core_terminals.session_of(&scope).cloned();
         let core_answers = self
             .core_terminals

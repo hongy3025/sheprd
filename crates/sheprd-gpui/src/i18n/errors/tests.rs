@@ -61,6 +61,7 @@ mod terminal_attach;
 mod updater;
 mod usage;
 mod vcs;
+mod window_ownership;
 mod worktree_identity;
 mod worktree_scripts;
 mod wsl_drop;

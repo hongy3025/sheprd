@@ -65,7 +65,7 @@ fn destination(caller: &Caller, cx: &mut App) -> Result<Destination, Response> {
                 .find_map(|strict| view.control_target(&target, *strict))
         })
         .map_err(|_| closed())?;
-    let (endpoint, workspace) = found.ok_or_else(|| {
+    let (endpoint, workspace, _) = found.ok_or_else(|| {
         Response::error(
             ErrorCode::WorkspaceNotFound,
             match &caller.workspace_id {
@@ -155,14 +155,18 @@ fn opened(
     cx: &App,
     shows: impl Fn(&Location) -> bool,
 ) -> Response {
-    let scope = crate::browser::scope(&view.endpoints[view.selected_endpoint]);
-    let id = cx.try_global::<Store>().and_then(|store| {
-        store
-            .in_workspace(&scope, workspace)
-            .filter(|tab| !tab.place.is_editor())
-            .filter(|tab| tab.location.as_ref().is_some_and(&shows))
-            .last()
-            .map(|tab| tab.id)
+    let key = view
+        .browser_key()
+        .filter(|(_, active_workspace)| active_workspace == workspace);
+    let id = key.and_then(|(scope, _)| {
+        cx.try_global::<Store>().and_then(|store| {
+            store
+                .in_workspace(&scope, workspace)
+                .filter(|tab| !tab.place.is_editor())
+                .filter(|tab| tab.location.as_ref().is_some_and(&shows))
+                .last()
+                .map(|tab| tab.id)
+        })
     });
     match id {
         Some(id) => Response::Tab {

@@ -283,7 +283,7 @@ impl SheprdWindow {
     /// How `archive` ended, `None` while it runs.
     fn kept_archive_state(&self, archive: &mut Archive, cx: &Context<Self>) -> Option<Ended> {
         let Some(index) = self.endpoints.iter().position(|endpoint| {
-            crate::browser::scope(endpoint) == archive.scope
+            crate::browser::scope_matches(endpoint, &archive.scope)
                 && endpoint.connection.target == archive.target
         }) else {
             return Some(Ended::Gone);

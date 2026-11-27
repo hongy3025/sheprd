@@ -50,10 +50,12 @@ mod popup;
 #[cfg(any(target_os = "macos", windows))]
 mod preview;
 mod px0;
+mod scope;
 #[cfg(any(target_os = "macos", windows))]
 mod shown_pages;
 #[cfg(target_os = "macos")]
 mod snapshot;
+mod space_ownership;
 #[cfg(target_os = "macos")]
 mod stacking;
 mod store;
@@ -89,10 +91,11 @@ pub(crate) use location::{LocalFile, Location, OrchestratorRepo, ReviewCheckout}
 pub(crate) use native::Pages;
 #[cfg(target_os = "macos")]
 pub(crate) use page_keys::bind as bind_page_keys;
+pub(crate) use scope::Scope;
 /// A page screenshot as PNG, for `browser screenshot`.
 #[cfg(target_os = "macos")]
 pub(crate) use snapshot::png as page_png;
-pub(crate) use store::{Ending, Scope, Store, Tab, TabId, is_kept_id};
+pub(crate) use store::{Ending, Store, Tab, TabId, is_kept_id};
 pub(crate) use tab_appear::{Leaving, Listed};
 pub(crate) use tab_scroll::{Thumb, ThumbDrag};
 #[cfg(target_os = "macos")]
@@ -101,7 +104,9 @@ pub(crate) use underlay::{
     picture as picture_around_pages,
 };
 pub(crate) use view::present::Overlay;
-pub(crate) use view::{Browser, PageOpened, scope};
+pub(crate) use view::{
+    Browser, PageOpened, core_scope, host_scope, scope, scope_matches, workspace_scope,
+};
 pub(crate) use zoom::Zoom;
 
 /// Whether this build can show a page inside the window. Elsewhere a browser

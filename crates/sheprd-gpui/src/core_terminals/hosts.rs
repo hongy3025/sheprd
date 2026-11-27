@@ -40,7 +40,7 @@ impl Host {
         if scope.is_local() {
             Self::Local
         } else {
-            Self::Remote(scope.clone())
+            Self::Remote(scope.host_scope())
         }
     }
 }
@@ -509,7 +509,7 @@ impl SheprdWindow {
     pub(crate) fn saved_target(&self, scope: &Scope) -> Option<&ConnectTarget> {
         self.endpoints
             .iter()
-            .find(|endpoint| crate::browser::scope(endpoint) == *scope)
+            .find(|endpoint| crate::browser::host_scope(endpoint).same_host(scope))
             .map(|endpoint| &endpoint.connection.target)
     }
 

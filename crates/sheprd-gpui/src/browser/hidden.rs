@@ -1,20 +1,12 @@
-//! The tabs a window keeps out of its strips, per workspace. Herdr lists a
-//! workspace's tabs in every client and cannot move one to another
-//! workspace, so a tab carried off to a new window is set apart here
-//! instead: the new window hides the tabs it did not bring, and the one it
-//! left hides the tab. Only this window's strips change; no tab closes, and
-//! nothing is saved across restarts. A tab the window left hides comes
-//! back once the window it went to closes.
+//! Tabs hidden from their strips while a close is pending, per workspace.
+//! The daemon may still list a tab until the close settles or is undone.
 use super::{Pick, Scope, layouts::Key};
-use gpui::WindowId;
 use std::collections::HashMap;
 
-/// A hidden tab, and the window it was carried to, which gives it back on
-/// closing. A window's own hidden tabs have none.
+/// A tab kept out of a strip until its close settles or is undone.
 #[derive(Debug)]
 struct Entry {
     pick: Pick,
-    holder: Option<WindowId>,
 }
 
 #[derive(Debug, Default)]
@@ -35,26 +27,13 @@ impl Hidden {
         let hidden = self.0.entry(key).or_default();
         for pick in picks {
             if !hidden.iter().any(|entry| entry.pick == pick) {
-                hidden.push(Entry { pick, holder: None });
+                hidden.push(Entry { pick });
             }
         }
         self.0.retain(|_, hidden| !hidden.is_empty());
     }
 
-    /// Notes that `holder` shows the hidden `pick`, so closing it lists the
-    /// tab here again.
-    pub(crate) fn hold(&mut self, key: &Key, pick: &Pick, holder: WindowId) {
-        if let Some(entry) = self
-            .0
-            .get_mut(key)
-            .and_then(|hidden| hidden.iter_mut().find(|entry| entry.pick == *pick))
-        {
-            entry.holder = Some(holder);
-        }
-    }
-
-    /// Lists `pick` of `key` again, as when the window it was to be carried
-    /// to could not open.
+    /// Lists `pick` of `key` again when a pending close is undone.
     pub(crate) fn show(&mut self, key: &Key, pick: &Pick) {
         let Some(hidden) = self.0.get_mut(key) else {
             return;
@@ -63,16 +42,6 @@ impl Hidden {
         if hidden.is_empty() {
             self.0.remove(key);
         }
-    }
-
-    /// Lists again the tabs `closed` held. Returns whether there were any.
-    pub(crate) fn release(&mut self, closed: WindowId) -> bool {
-        let before: usize = self.0.values().map(Vec::len).sum();
-        for hidden in self.0.values_mut() {
-            hidden.retain(|entry| entry.holder != Some(closed));
-        }
-        self.0.retain(|_, hidden| !hidden.is_empty());
-        self.0.values().map(Vec::len).sum::<usize>() != before
     }
 
     /// Forgets the hidden tabs of `key` that are no longer among `open`, so

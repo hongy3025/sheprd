@@ -80,6 +80,8 @@ pub(crate) enum Page {
     MovePane,
     /// Where the tab menu's tab can move: a new workspace, then other workspaces.
     MoveTab,
+    /// Choosing the logical Sheprd window a primary Space and its children move to.
+    MoveWindow,
     /// Asks before opening a workspace for a checkout a link named.
     OpenCheckout,
     /// Asks before opening a terminal hyperlink with an unlisted scheme.
@@ -126,6 +128,10 @@ pub(crate) enum Page {
     Usage(crate::usage::Provider),
     /// A daemon refused the handshake until one side is updated.
     VersionMismatch,
+    /// Confirming a logical window should be destroyed.
+    WindowDestroy,
+    /// Naming a logical window without opening it.
+    WindowRename,
     Workspace,
     /// Asks whether to trust a repository's worktree script before it runs.
     WorktreeScript,
@@ -176,6 +182,8 @@ pub(crate) enum WorkspaceMenuAction {
     Checkpoints,
     /// Send one prompt to several agents, or reopen their comparison.
     FanOut,
+    /// Opens the list of logical windows that can own this primary Space.
+    MoveToWindow,
     /// Run one of the repository's worktree scripts in a new tab.
     Script(crate::worktree_scripts::ScriptKind),
     /// Show the repository's issues in the activity bar.
@@ -204,6 +212,7 @@ impl Page {
                 | Self::Pane
                 | Self::RenamePane
                 | Self::MovePane
+                | Self::MoveWindow
                 | Self::CarryPane
                 | Self::PaneProcesses
                 | Self::KillProcesses
@@ -234,6 +243,7 @@ impl Page {
                 | Self::Pane
                 | Self::RenamePane
                 | Self::MovePane
+                | Self::MoveWindow
                 | Self::CarryPane
                 | Self::PaneProcesses
                 | Self::KillProcesses
@@ -301,6 +311,7 @@ impl WorkspaceMenuAction {
             Self::ClearTeleported => "icons/x.svg",
             Self::Checkpoints => "icons/refresh.svg",
             Self::FanOut => "icons/fan-out.svg",
+            Self::MoveToWindow => return None,
             Self::Orchestrator => "icons/github.svg",
             #[cfg(feature = "cloud")]
             Self::SandboxImages => "icons/cloud/container.svg",

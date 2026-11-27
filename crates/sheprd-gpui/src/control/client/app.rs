@@ -4,7 +4,10 @@ use crate::{
     cli::control::{AppCommand, UiCommand, WindowCommand},
     control::protocol::{
         Request, Response,
-        app::{AlertInfo, AppOp, CommandOp, Reply, Status, UiOp, WindowInfo, WindowOp},
+        app::{
+            AlertInfo, AppOp, CommandOp, Reply, Status, UiOp, WindowDirectoryEntry, WindowInfo,
+            WindowOp,
+        },
         settings::{Reply as SettingsReply, SettingsOp},
     },
 };
@@ -116,6 +119,21 @@ pub(super) fn window(command: WindowCommand, context: &Context) -> crate::Result
             };
             return context.act(Request::Window, WindowOp::Focus);
         }
+        WindowCommand::Open { logical_id } => WindowOp::Open { logical_id },
+        WindowCommand::MoveSpace {
+            primary,
+            destination,
+            host,
+        } => WindowOp::MoveSpace {
+            primary,
+            destination,
+            host,
+        },
+        WindowCommand::Close => WindowOp::Close,
+        WindowCommand::Destroy { logical_id } => WindowOp::Destroy { logical_id },
+        WindowCommand::Rename { title } => WindowOp::Rename { title },
+        WindowCommand::ResetTitle => WindowOp::ResetTitle,
+        WindowCommand::FocusSpace { space, host } => WindowOp::FocusSpace { space, host },
         WindowCommand::Fullscreen(switch) => WindowOp::Fullscreen { switch },
         WindowCommand::Size(size) => WindowOp::Size { size },
         WindowCommand::Detach => WindowOp::Detach,
@@ -124,16 +142,16 @@ pub(super) fn window(command: WindowCommand, context: &Context) -> crate::Result
     match context.call(Request::Window, op)? {
         Response::Done { message } => Ok(Output::message(message)),
         Response::App {
-            reply: Reply::Windows { windows },
+            reply: Reply::WindowDirectory { entries },
         } => {
             let mut text = String::new();
-            for window in &windows {
-                describe_window(window, &mut text);
+            for entry in &entries {
+                describe_window_entry(entry, &mut text);
             }
-            if windows.is_empty() {
-                text.push_str("No window is open");
+            if entries.is_empty() {
+                text.push_str("No logical windows");
             }
-            Output::data(text.trim_end(), &windows)
+            Output::data(text.trim_end(), &entries)
         }
         Response::App {
             reply: Reply::Alerts { alerts },
@@ -146,6 +164,22 @@ pub(super) fn window(command: WindowCommand, context: &Context) -> crate::Result
         ),
         response => Err(unexpected(response)),
     }
+}
+
+fn describe_window_entry(entry: &WindowDirectoryEntry, text: &mut String) {
+    let _ = write!(
+        text,
+        "{}{} ",
+        if entry.main { "*" } else { " " },
+        entry.logical_id
+    );
+    append_safe(text, &entry.title);
+    text.push_str(if entry.main { " (main, " } else { " (" });
+    text.push_str(if entry.open { "open" } else { "closed" });
+    if let Some(runtime_id) = entry.runtime_id {
+        let _ = write!(text, ", runtime {runtime_id}");
+    }
+    text.push_str(")\n");
 }
 
 pub(super) fn ui(command: UiCommand, context: &Context) -> crate::Result<Output> {

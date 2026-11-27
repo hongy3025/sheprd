@@ -89,12 +89,17 @@ calls `platform.open_window` before `a11y_init`, and the macOS constructor can
 show/focus the window before returning. Source alone does not establish whether
 AppKit has installed an observer at that point on an affected Mac.
 
-An application-level hide/reuse workaround, as in
-[navop #268](https://github.com/feigeCode/navop/pull/268), would change close,
-cleanup, window counting, and quit semantics. Simply retaining the adapter
-also restores the native view retain cycle documented in GPUI's drop code.
-Neither substitutes for fixing the observer lifetime. Accessibility must
-remain enabled, and windows and their resources must actually close.
+A hide/reuse workaround, as in
+[navop #268](https://github.com/feigeCode/navop/pull/268), would avoid this
+native teardown but change close, cleanup, window counting, and quit semantics.
+Sheprd's logical-window ownership keeps Space state after Close, but Close still
+destroys the native instance through GPUI's existing close path; it is not a
+macOS teardown workaround. This change has not been validated on macOS, and
+the reported AccessKit observer-lifetime issue remains unresolved here.
+Simply retaining the adapter also restores the native view retain cycle
+documented in GPUI's drop code. Neither substitutes for fixing observer
+lifetime. Accessibility must remain enabled, and windows and their resources
+must actually close.
 
 ## Regression tests and native validation
 

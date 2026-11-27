@@ -28,6 +28,7 @@ impl Label {
     pub(crate) const FAN_OUT: Self = Self::new("worktree-popover-fan-out");
     pub(crate) const FAN_OUT_COMPARISON: Self = Self::new("worktree-popover-fan-out-comparison");
     pub(crate) const GO_TO_TELEPORTED: Self = Self::new("worktree-popover-go-to-teleported");
+    pub(crate) const MOVE_TO_WINDOW: Self = Self::new("worktree-popover-move-to-window");
     pub(crate) const MUTE: Self = Self::new("worktree-popover-mute");
     pub(crate) const NEW_WORKTREE: Self = Self::new("worktree-popover-new-worktree");
     pub(crate) const NOTE: Self = Self::new("worktree-popover-note");

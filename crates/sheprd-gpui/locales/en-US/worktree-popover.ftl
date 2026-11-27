@@ -16,6 +16,7 @@ worktree-popover-rename = Rename
 # Focuses the copy this workspace was teleported to.
 worktree-popover-go-to-teleported = Go to teleported copy
 worktree-popover-clear-teleported = Clear teleported mark
+worktree-popover-move-to-window = Move to Window...
 worktree-popover-teleport = Teleport...
 # Moves the work back to the host it was teleported from.
 worktree-popover-teleport-back = Teleport back
@@ -26,6 +27,10 @@ worktree-popover-checkpoints = Checkpoints...
 worktree-popover-note = Note...
 worktree-popover-orchestrator = Issues and pull requests
 worktree-popover-open-worktree = Open worktree...
+worktree-popover-window = Window
+worktree-popover-window-open = Open
+worktree-popover-window-closed = Closed
+worktree-popover-window-no-destinations = No other window can accept this Space
 worktree-popover-sandbox-images = Build sandbox images
 worktree-popover-run-script = Run script
 worktree-popover-run-setup-script = Run setup script

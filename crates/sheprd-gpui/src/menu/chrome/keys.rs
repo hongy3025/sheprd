@@ -97,6 +97,13 @@ impl SheprdWindow {
                 return;
             }
         }
+        if matches!(
+            self.menu.page,
+            Some(Page::WindowRename | Page::WindowDestroy)
+        ) {
+            self.window_dialog_key(event, window, cx);
+            return;
+        }
         if self.menu.page == Some(Page::Git) {
             self.git_key(event, window, cx);
             return;
@@ -165,6 +172,10 @@ impl SheprdWindow {
             )
         ) {
             self.pane_menu_key(event, window, cx);
+            return;
+        }
+        if self.menu.page == Some(Page::MoveWindow) {
+            self.move_window_key(event, window, cx);
             return;
         }
         if let Some(Page::Usage(provider)) = self.menu.page

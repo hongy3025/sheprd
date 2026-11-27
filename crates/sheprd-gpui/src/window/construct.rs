@@ -30,6 +30,42 @@ impl SheprdWindow {
         } else {
             target
         };
+        let pending_record = crate::window_state::WindowState::pending_record(cx);
+        let logical_window_id = pending_record.as_ref().map(|record| record.id);
+        let restore_route = pending_record.as_ref().and_then(|record| {
+            record
+                .selected
+                .as_ref()
+                .map(|selected| selected.route.clone())
+                .or_else(|| record.routes.first().cloned())
+        });
+        let pending_space_selection = pending_record
+            .as_ref()
+            .and_then(|record| record.selected.clone());
+        let custom_title = pending_record.and_then(|record| record.custom_title);
+        let catalog_development = cx
+            .try_global::<crate::window_state::WindowState>()
+            .and_then(crate::window_state::WindowState::catalog_development);
+        let endpoint_target = match (&target, catalog_development, restore_route.as_ref()) {
+            (
+                _,
+                Some(_),
+                Some(crate::window_ownership::SessionRoute::HerdrLocal { client_socket }),
+            )
+            | (
+                _,
+                Some(_),
+                Some(crate::window_ownership::SessionRoute::CoreLocal { client_socket }),
+            ) => ConnectTarget::Socket(client_socket.into()),
+            _ => target.clone(),
+        };
+        let space_ownership_revision = cx
+            .try_global::<crate::window_state::WindowState>()
+            .map_or(0, crate::window_state::WindowState::space_revision);
+        let owned_spaces = logical_window_id.and_then(|id| {
+            cx.try_global::<crate::window_state::WindowState>()
+                .map(|state| state.owned_spaces(id))
+        });
         // Found by what looks for main windows, whatever the window's root.
         super::main_window::MainWindow::register(window, cx);
         let focus = cx.focus_handle();
@@ -87,7 +123,11 @@ impl SheprdWindow {
         let status_bar_visible = config.status_bar.show;
         let mut gui_config_diagnostic = crate::config_diagnostic::ConfigDiagnostic::default();
         gui_config_diagnostic.sync_own(config.diagnostic().as_deref());
-        let catalog = endpoint::Catalog::new(&target);
+        let catalog = endpoint::Catalog::with_restore_route(
+            &target,
+            catalog_development,
+            restore_route.clone(),
+        );
         let menu = menu::MenuState::new(cx);
         // Starts the thread that reads and saves the marks file.
         let teleport_marks = crate::teleport::Marks::start();
@@ -104,6 +144,11 @@ impl SheprdWindow {
         let device_tags_changed = Self::observe_device_tags(cx);
         let worktree_notes = Self::observe_worktree_notes(window, cx);
         let notification_mutes = Self::observe_notification_mutes(cx);
+        let space_ownership = cx.observe_global::<crate::window_state::WindowState>(|this, cx| {
+            if this.refresh_space_ownership(cx) {
+                cx.notify();
+            }
+        });
         let prefix_interceptor = Self::intercept_prefix(window, cx);
         let activation = cx.observe_window_activation(window, |this, window, cx| {
             this.active = window.is_window_active();
@@ -129,7 +174,6 @@ impl SheprdWindow {
             this.apply_system_theme(cx);
             cx.notify();
         });
-        let window_closed = Self::give_back_torn_tabs(cx);
         let terminal_focus = Self::leave_region_with_terminal(&focus, window, cx);
         let mut this = Self {
             // keep-sorted start
@@ -142,8 +186,8 @@ impl SheprdWindow {
             _poll: poll,
             _prefix_interceptor: prefix_interceptor,
             _sidebar_invalidation: sidebar_invalidation,
+            _space_ownership: Some(space_ownership),
             _terminal_focus: terminal_focus,
-            _window_closed: window_closed,
             _worktree_notes: worktree_notes,
             activation_deadline: None,
             active: window.is_window_active(),
@@ -154,7 +198,6 @@ impl SheprdWindow {
             agent_sort_modified: false,
             app_update_notes: Default::default(),
             app_update_notes_scroll: ScrollHandle::new(),
-            arrival: None,
             automations: Default::default(),
             avatars: None,
             backdrop: Default::default(),
@@ -181,6 +224,7 @@ impl SheprdWindow {
             configured_terminal_size,
             copy_mode: None,
             core_terminals,
+            custom_title,
             daemon_text: Default::default(),
             deliveries: Default::default(),
             device_drag: None,
@@ -200,7 +244,7 @@ impl SheprdWindow {
                 endpoint::LOCAL.into(),
                 // i18n: data
                 "Local".into(),
-                target,
+                endpoint_target,
                 true,
             )],
             fan_out: None,
@@ -238,6 +282,7 @@ impl SheprdWindow {
             live: LiveState::default(),
             local_error: error,
             local_ports: Default::default(),
+            logical_window_id,
             mark_layer,
             marked: String::new(),
             marked_selection: None,
@@ -258,6 +303,7 @@ impl SheprdWindow {
             orchestrator_sampling: false,
             orchestrators: Default::default(),
             overview: Default::default(),
+            owned_spaces,
             painter: Default::default(),
             pane_carry: None,
             pending_images: Vec::new(),
@@ -265,6 +311,8 @@ impl SheprdWindow {
             pending_navigation: None,
             pending_releases: Vec::new(),
             pending_resize: None,
+            pending_space_creation: None,
+            pending_space_selection,
             pending_toast: None,
             port_forwards: Default::default(),
             pr_actions: Default::default(),
@@ -272,6 +320,8 @@ impl SheprdWindow {
             presentation: Default::default(),
             pressed_terminal_link: None,
             recent_panes: Default::default(),
+            reconciled_sessions: Default::default(),
+            reconciled_space_revision: space_ownership_revision,
             regions: Vec::new(),
             remote_browser: Vec::new(),
             remote_updates: Default::default(),
@@ -314,11 +364,13 @@ impl SheprdWindow {
             sidebar_visible: true,
             sidebar_width: None,
             sound: Default::default(),
+            space_ownership_revision,
             split_cursor: None,
             split_drag: None,
             status_bar_visible,
             strip_navigation_fits: true,
             surface_signal,
+            surface_space: None,
             system_load: Default::default(),
             tab_drag: None,
             teleport: None,

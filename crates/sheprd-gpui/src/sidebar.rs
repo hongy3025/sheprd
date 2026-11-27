@@ -37,6 +37,9 @@ mod workspaces;
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+use workspaces::visible_workspace_entries;
+
 #[cfg(any(test, feature = "integration-test"))]
 pub(crate) mod layout_tests;
 
@@ -55,7 +58,7 @@ pub(crate) use {
     row::{compact, github_mark, label_text, styled as styled_token},
     search::SidebarSearch,
     view::SidebarView,
-    workspaces::{label_of, workspace_entries, workspace_label},
+    workspaces::{label_of, visible_owned, workspace_entries, workspace_label},
 };
 
 pub(crate) use layout::SidebarMetrics;
@@ -71,7 +74,6 @@ pub(crate) use agents::listed::{CoreAgent, CoreAgents, Listed, Target as AgentTa
 pub(crate) use agents::status_priority;
 use metrics::*;
 use row::{RowBadge, first_text};
-use workspaces::visible_workspace_entries;
 
 pub(crate) const DEVICE_FOOTER_HEIGHT: f32 = 40.;
 

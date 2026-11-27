@@ -147,6 +147,9 @@ pub struct LiveState {
     /// The `worktree.create` a chosen landing waits on, also in its own slot:
     /// the dialog's may be taken by a newer dialog once this one has closed.
     pub(crate) landing_response: Option<(String, Option<DialogResponse>)>,
+    /// A `workspace.create` whose owner must receive the created Space even
+    /// after its initiating dialog has closed.
+    pub(crate) workspace_creation_response: Option<(String, Option<DialogResponse>)>,
     pub(crate) notifications: std::collections::VecDeque<crate::notifications::Notice>,
     pub(crate) notifications_lost: bool,
     outer_focused: Option<bool>,
@@ -251,6 +254,7 @@ impl Default for LiveState {
             editor_response: None,
             cleanup_response: None,
             landing_response: None,
+            workspace_creation_response: None,
             notifications: Default::default(),
             notifications_lost: false,
             keyboard_report_all: false,
@@ -276,6 +280,7 @@ pub(crate) enum Answer {
     Editor,
     Landing,
     Script,
+    WorkspaceCreation,
     // keep-sorted end
 }
 
@@ -314,6 +319,7 @@ impl LiveState {
             Answer::Editor => &mut self.editor_response,
             Answer::Landing => &mut self.landing_response,
             Answer::Script => &mut self.script_response,
+            Answer::WorkspaceCreation => &mut self.workspace_creation_response,
         }
     }
 
@@ -385,6 +391,7 @@ impl LiveState {
             editor_response,
             cleanup_response,
             landing_response,
+            workspace_creation_response,
             notifications,
             notifications_lost,
             outer_focused,
@@ -459,6 +466,13 @@ impl LiveState {
                 (Some((a, None)), Some((b, None))) => a == b,
                 (a, b) => a.is_none() && b.is_none(),
             }
+            && match (
+                workspace_creation_response,
+                &self.workspace_creation_response,
+            ) {
+                (Some((a, None)), Some((b, None))) => a == b,
+                (a, b) => a.is_none() && b.is_none(),
+            }
             && notifications.is_empty()
             && !notifications_lost
             && *outer_focused == self.outer_focused
@@ -489,6 +503,7 @@ impl LiveState {
             &self.editor_response,
             &self.cleanup_response,
             &self.landing_response,
+            &self.workspace_creation_response,
         ]
         .into_iter()
         .flatten()
@@ -715,6 +730,7 @@ impl LiveState {
                     &mut self.editor_response,
                     &mut self.cleanup_response,
                     &mut self.landing_response,
+                    &mut self.workspace_creation_response,
                 ]
                 .into_iter()
                 .flatten()
@@ -795,6 +811,7 @@ impl LiveState {
                     &mut self.editor_response,
                     &mut self.cleanup_response,
                     &mut self.landing_response,
+                    &mut self.workspace_creation_response,
                 ]
                 .into_iter()
                     .flatten()

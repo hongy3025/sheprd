@@ -49,16 +49,19 @@ impl SheprdWindow {
             return None;
         }
         let endpoint = self.endpoints.get(self.selected_endpoint)?;
-        let scope = crate::browser::scope(endpoint);
         // A workspace the app keeps for Herdr 2 in front, as `browser_key`
         // picks it, rather than Herdr's focused one behind it.
         if let Some(kept) = self.kept_in_front() {
+            let scope =
+                crate::browser::workspace_scope(endpoint, sheprd_session::Keeper::App).ok()?;
             let listed = self.listening_ports.core_ports(&scope, kept)?;
             return Some((endpoint.id.as_str(), kept, listed));
         }
         let Some(snapshot) = self.live.snapshot.as_ref() else {
             // A workspace of herdr-core tabs alone, on this computer.
             let workspace = self.core_ports_workspace()?;
+            let scope =
+                crate::browser::workspace_scope(endpoint, sheprd_session::Keeper::App).ok()?;
             let listed = self.listening_ports.core_ports(&scope, workspace)?;
             return Some((endpoint.id.as_str(), workspace, listed));
         };
@@ -75,7 +78,15 @@ impl SheprdWindow {
         super::Daemon::of(&endpoint.connection.target)
             .and_then(|daemon| self.listening_ports.get(&daemon, workspace))
             .or_else(|| {
-                let scope = crate::browser::scope(endpoint);
+                let keeper = if (index == self.selected_endpoint
+                    && self.kept_in_front() == Some(workspace))
+                    || self.core_ports_workspace() == Some(workspace)
+                {
+                    sheprd_session::Keeper::App
+                } else {
+                    sheprd_session::Keeper::Herdr1
+                };
+                let scope = crate::browser::workspace_scope(endpoint, keeper).ok()?;
                 self.listening_ports.core_ports(&scope, workspace)
             })
     }

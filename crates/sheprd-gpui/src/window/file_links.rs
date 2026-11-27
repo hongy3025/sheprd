@@ -211,7 +211,7 @@ impl SheprdWindow {
     /// count only on a pane this machine runs.
     pub(crate) fn local_link_at(&self, position: Point<Pixels>) -> Option<PaneLink> {
         if self.menu.page.is_some()
-            || !self.live.surface_ready()
+            || !self.surface_ready_for_owner()
             || !self.bounds.contains(&position)
         {
             return None;

@@ -161,11 +161,58 @@ impl Browser {
     }
 }
 
-/// Names the daemon behind an endpoint the way browser tabs remember it.
+/// The default Herdr scope for browser state and Herdr-only tab operations.
 pub(crate) fn scope(endpoint: &crate::endpoint::Endpoint) -> Scope {
+    workspace_scope(endpoint, sheprd_session::Keeper::Herdr1)
+        .unwrap_or_else(|_| host_scope(endpoint))
+}
+
+/// Route and backend identity for browser state owned by one workspace.
+pub(crate) fn workspace_scope(
+    endpoint: &crate::endpoint::Endpoint,
+    keeper: sheprd_session::Keeper,
+) -> crate::Result<Scope> {
+    if keeper == sheprd_session::Keeper::App {
+        return Ok(core_scope(endpoint));
+    }
+    let route = crate::window_ownership::SessionRoute::for_endpoint(endpoint, keeper)?;
+    Ok(Scope::for_space(route, keeper))
+}
+
+/// The single herdr-core identity for a local computer or saved host.
+pub(crate) fn core_scope(endpoint: &crate::endpoint::Endpoint) -> Scope {
+    let route = if endpoint.connection.target.is_remote() {
+        crate::window_ownership::SessionRoute::CoreRemote {
+            endpoint_id: endpoint.id.clone(),
+        }
+    } else {
+        let host = host_scope(endpoint);
+        let client_socket = host
+            .as_str()
+            .strip_prefix("local:")
+            .unwrap_or(&endpoint.id)
+            .to_owned();
+        crate::window_ownership::SessionRoute::CoreLocal { client_socket }
+    };
+    Scope::for_space(route, sheprd_session::Keeper::App)
+}
+
+/// A stable host-only identity for services shared by a device.
+pub(crate) fn host_scope(endpoint: &crate::endpoint::Endpoint) -> Scope {
     match endpoint.connection.target.socket_path() {
         Ok(path) => Scope::local(&path),
         Err(_) => Scope::endpoint(&endpoint.id),
+    }
+}
+
+/// Whether an endpoint resolves to the exact stored Space or host identity.
+/// An unresolved legacy value is matched only as its original host scope.
+pub(crate) fn scope_matches(endpoint: &crate::endpoint::Endpoint, scope: &Scope) -> bool {
+    match scope.keeper() {
+        Some(keeper) => {
+            workspace_scope(endpoint, keeper).is_ok_and(|candidate| candidate == *scope)
+        }
+        None => host_scope(endpoint) == *scope,
     }
 }
 
@@ -197,14 +244,24 @@ impl SheprdWindow {
     pub(crate) fn browser_key(&self) -> Option<(Scope, String)> {
         let endpoint = &self.endpoints[self.selected_endpoint];
         if let Some(kept) = self.kept_in_front() {
-            return Some((scope(endpoint), kept.to_owned()));
+            return Some((core_scope(endpoint), kept.to_owned()));
         }
         let workspace = match &self.live.snapshot {
             Some(snapshot) => snapshot.focused_workspace_id.clone()?,
             None if self.live.missing_installation => crate::core_terminals::WORKSPACE.to_owned(),
             None => return None,
         };
-        Some((scope(endpoint), workspace))
+        if !self.owns_space(
+            self.selected_endpoint,
+            sheprd_session::Keeper::Herdr1,
+            &workspace,
+        ) {
+            return None;
+        }
+        Some((
+            workspace_scope(endpoint, sheprd_session::Keeper::Herdr1).ok()?,
+            workspace,
+        ))
     }
 
     /// Herdr 1's focused workspace, while it is in front rather than one the
@@ -213,7 +270,18 @@ impl SheprdWindow {
         if self.kept_in_front().is_some() {
             return None;
         }
-        self.live.snapshot.as_ref()?.focused_workspace_id.as_deref()
+        let workspace = self
+            .live
+            .snapshot
+            .as_ref()?
+            .focused_workspace_id
+            .as_deref()?;
+        self.owns_space(
+            self.selected_endpoint,
+            sheprd_session::Keeper::Herdr1,
+            workspace,
+        )
+        .then_some(workspace)
     }
 
     /// Herdr 1's tabs of the workspace in front, in its order: none while a
@@ -312,7 +380,45 @@ impl SheprdWindow {
         let Some(index) = self.endpoints.iter().position(|e| e.id == endpoint) else {
             return PageOpened::Unreachable;
         };
-        let scope = scope(&self.endpoints[index]);
+        let focused_keeper = (index == self.selected_endpoint)
+            .then(|| self.browser_key())
+            .flatten()
+            .filter(|(_, current)| current == workspace)
+            .and_then(|(scope, _)| scope.keeper());
+        let keeper = if let Some(keeper) = focused_keeper {
+            keeper
+        } else {
+            let live = if index == self.selected_endpoint {
+                &self.live
+            } else {
+                &self.endpoints[index].live
+            };
+            let herdr_has_workspace = live.snapshot.as_ref().is_some_and(|snapshot| {
+                snapshot
+                    .workspaces
+                    .iter()
+                    .any(|candidate| candidate.workspace_id == workspace)
+            });
+            if herdr_has_workspace {
+                sheprd_session::Keeper::Herdr1
+            } else {
+                let app_scope =
+                    workspace_scope(&self.endpoints[index], sheprd_session::Keeper::App);
+                let app_has_workspace = workspace == crate::core_terminals::WORKSPACE
+                    || app_scope.as_ref().is_ok_and(|scope| {
+                        store(cx)
+                            .is_some_and(|store| store.kept_workspace(scope, workspace).is_some())
+                    });
+                if app_has_workspace {
+                    sheprd_session::Keeper::App
+                } else {
+                    sheprd_session::Keeper::Herdr1
+                }
+            }
+        };
+        let Ok(scope) = workspace_scope(&self.endpoints[index], keeper) else {
+            return PageOpened::Unreachable;
+        };
         let location = Location::Web { url };
         let before =
             store(cx).and_then(|store| store.opened_before(&scope, workspace, None, &location));
@@ -396,7 +502,12 @@ impl SheprdWindow {
         let Some(snapshot) = self.live.snapshot.as_ref() else {
             return;
         };
-        let scope = scope(&self.endpoints[self.selected_endpoint]);
+        let Ok(scope) = workspace_scope(
+            &self.endpoints[self.selected_endpoint],
+            sheprd_session::Keeper::Herdr1,
+        ) else {
+            return;
+        };
         let unchanged = self
             .browser
             .workspaces

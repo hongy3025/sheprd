@@ -1,13 +1,18 @@
-//! Following a focus asked for on a host the window is not showing.
+//! A passive Herdr focus selects its Space in the owning Sheprd window.
 //!
 //! `herdr agent focus` and its kin move every client of the daemon, so the
 //! connection this window keeps to a background host sees the move in its
-//! snapshot. Herdr sends no event for it, and names no asker, so the snapshot
-//! is all there is to go by.
+//! snapshot. It does not name the asker, so only an established, non-navigating
+//! projection changing focus within one daemon boot is evidence to follow.
 use super::{Endpoint, SheprdWindow};
 use crate::window::main_window::MainWindow;
-use gpui::{App, Context, WindowId};
-use sheprd_client::{ConnectTarget, protocol::ClientShellSnapshot};
+use crate::{
+    window_ownership::{LogicalWindowId, SessionRoute, SpaceKey},
+    window_state::WindowState,
+};
+use gpui::{App, Context, Window, WindowId};
+use sheprd_client::protocol::ClientShellSnapshot;
+use sheprd_session::Keeper;
 use std::time::{Duration, Instant};
 
 /// How long after the window leaves a host that host's moves are still taken
@@ -19,23 +24,47 @@ const LEAVING: Duration = Duration::from_secs(2);
 /// ask for a focus, and keys following the switch would go there.
 const TYPING: Duration = Duration::from_secs(1);
 
-/// Whether going from `old` to `new` shows someone asking for a focus.
-///
-/// Only a move between two tabs that both still exist counts. Herdr keeps a
-/// tab per client, and a background connection may not navigate, so nothing
-/// but a public focus moves it there. A closed tab moves it too, and a new
-/// tab or workspace takes focus as it opens, which a script or dispatch does
-/// on a host nobody is watching; neither should take the window. The pane
-/// within a tab is shared by the daemon's clients, so a move inside one may
-/// be someone working in a terminal on that host, and is not followed.
-fn focus_requested(old: &ClientShellSnapshot, new: &ClientShellSnapshot) -> bool {
-    let (Some(from), Some(to)) = (old.focused_tab_id.as_deref(), new.focused_tab_id.as_deref())
-    else {
-        return false;
+/// Whether `new` changes the focus to an already-existing Space or tab in the
+/// same boot. A new workspace/tab taking initial focus is not a passive move.
+fn focused_space<'a>(
+    old: &'a ClientShellSnapshot,
+    new: &'a ClientShellSnapshot,
+) -> Option<&'a str> {
+    if old.boot_id != new.boot_id {
+        return None;
+    }
+    let (Some(from_workspace), Some(to_workspace)) = (
+        old.focused_workspace_id.as_deref(),
+        new.focused_workspace_id.as_deref(),
+    ) else {
+        return None;
     };
-    let lists =
-        |snapshot: &ClientShellSnapshot, id: &str| snapshot.tabs.iter().any(|tab| tab.tab_id == id);
-    old.boot_id == new.boot_id && from != to && lists(new, from) && lists(old, to)
+    let lists_workspace = |snapshot: &ClientShellSnapshot, id: &str| {
+        snapshot
+            .workspaces
+            .iter()
+            .any(|workspace| workspace.workspace_id == id)
+    };
+    if from_workspace != to_workspace
+        && lists_workspace(old, to_workspace)
+        && lists_workspace(new, from_workspace)
+    {
+        return Some(to_workspace);
+    }
+    if from_workspace == to_workspace {
+        let (Some(from_tab), Some(to_tab)) =
+            (old.focused_tab_id.as_deref(), new.focused_tab_id.as_deref())
+        else {
+            return None;
+        };
+        let lists_tab = |snapshot: &ClientShellSnapshot, id: &str| {
+            snapshot.tabs.iter().any(|tab| tab.tab_id == id)
+        };
+        if from_tab != to_tab && lists_tab(old, to_tab) && lists_tab(new, from_tab) {
+            return Some(to_workspace);
+        }
+    }
+    None
 }
 
 impl Endpoint {
@@ -49,50 +78,55 @@ impl Endpoint {
         {
             return;
         }
-        self.focus_requested |= self
+        if self.live.activation_pending() || new.activation_pending() {
+            return;
+        }
+        let Some(workspace) = self
             .live
             .latest_snapshot()
             .zip(new.latest_snapshot())
-            .is_some_and(|(old, new)| focus_requested(old, new));
+            .and_then(|(old, new)| focused_space(old, new))
+        else {
+            return;
+        };
+        let keeper = Keeper::Herdr1;
+        self.focus_requested = SessionRoute::for_endpoint(self, keeper)
+            .and_then(|route| SpaceKey::new(route, keeper, workspace))
+            .ok();
     }
 }
 
 impl SheprdWindow {
-    /// Shows the host a focus was asked for on, as the window already does
-    /// for the host it shows. The daemon has put this connection on the
-    /// target, so switching to the host is all it takes, and the saved
-    /// selection stays the user's own: a host cannot set what the next launch
-    /// shows.
-    ///
-    /// A focus waits while the user types, since a command typed in a pane
-    /// here ends with its own Enter, and while they compose, since switching
-    /// hosts discards the composition. One the window passes up is dropped,
-    /// not kept for later: a dialog stays open, and a host another window
-    /// shows stays there.
-    pub(crate) fn follow_focus(&mut self, own: WindowId, now: Instant, cx: &mut Context<Self>) {
-        if !self.marked.is_empty()
-            || self
-                .last_input
-                .is_some_and(|last| now.saturating_duration_since(last) < TYPING)
-        {
-            return;
-        }
-        let selected = self.selected_endpoint;
-        let mut followed = None;
-        for (index, endpoint) in self.endpoints.iter_mut().enumerate() {
-            if std::mem::take(&mut endpoint.focus_requested) && index != selected {
-                followed = Some(index);
+    /// Routes passive Herdr focus to the Space's open logical owner. Updating
+    /// that window's selection never activates, shows, or restores its native
+    /// window; a Closed owner is deliberately ignored.
+    pub(crate) fn follow_focus(
+        &mut self,
+        window: &mut Window,
+        now: Instant,
+        cx: &mut Context<Self>,
+    ) {
+        let own = window.window_handle().window_id();
+        for index in 0..self.endpoints.len() {
+            let Some(space) = self.endpoints[index].focus_requested.take() else {
+                continue;
+            };
+            let owner = cx.try_global::<WindowState>().and_then(|state| {
+                let owner = state.owner(&space)?;
+                state
+                    .record(owner)
+                    .is_some_and(|record| record.open)
+                    .then_some(owner)
+            });
+            let Some(owner) = owner else {
+                continue;
+            };
+            if self.logical_window_id == Some(owner) {
+                apply_passive_focus(self, own, owner, &space, now, window, cx);
+            } else if let Some(source_owner) = self.logical_window_id {
+                cx.defer(move |cx| route_passive_focus(own, source_owner, owner, space, now, cx));
             }
         }
-        let Some(index) = followed else {
-            return;
-        };
-        let endpoint = &self.endpoints[index];
-        if self.menu.page.is_some() || shown_elsewhere(&endpoint.connection.target, own, cx) {
-            return;
-        }
-        let id = endpoint.id.clone();
-        self.switch_endpoint(&id, cx);
     }
 
     /// Notes the window leaving the host it shows at `now`. A change of host
@@ -102,17 +136,99 @@ impl SheprdWindow {
     pub(super) fn leave_selected(&mut self, now: Instant) {
         self.endpoints[self.selected_endpoint].left_at = Some(now);
         for endpoint in &mut self.endpoints {
-            endpoint.focus_requested = false;
+            endpoint.focus_requested = None;
         }
     }
 }
 
-/// Whether a window other than `own` shows `target`. Several windows each
-/// see the same move: the first to follow it speaks for the rest.
-fn shown_elsewhere(target: &ConnectTarget, own: WindowId, cx: &App) -> bool {
-    MainWindow::all(cx)
-        .into_iter()
-        .filter(|handle| handle.window_id() != own)
-        .filter_map(|handle| handle.read(cx).ok())
-        .any(|view| view.endpoints[view.selected_endpoint].connection.target == *target)
+fn route_passive_focus(
+    source_runtime: WindowId,
+    source_owner: LogicalWindowId,
+    owner: LogicalWindowId,
+    space: SpaceKey,
+    now: Instant,
+    cx: &mut App,
+) {
+    let windows = MainWindow::all(cx);
+    if !windows
+        .iter()
+        .any(|handle| handle.window_id() == source_runtime)
+    {
+        return;
+    }
+    let owner_is_open = cx.try_global::<WindowState>().is_some_and(|state| {
+        state.logical_id_for(source_runtime) == Some(source_owner)
+            && state.record(owner).is_some_and(|record| record.open)
+            && state.owner(&space) == Some(owner)
+    });
+    if !owner_is_open {
+        return;
+    }
+    let Some(handle) = windows.into_iter().find(|handle| {
+        cx.try_global::<WindowState>()
+            .is_some_and(|state| state.logical_id_for(handle.window_id()) == Some(owner))
+    }) else {
+        return;
+    };
+    let runtime = handle.window_id();
+    let _ = handle.update(cx, |view, window, cx| {
+        apply_passive_focus(view, runtime, owner, &space, now, window, cx);
+    });
+}
+
+fn apply_passive_focus(
+    view: &mut SheprdWindow,
+    runtime: WindowId,
+    owner: LogicalWindowId,
+    space: &SpaceKey,
+    now: Instant,
+    window: &mut Window,
+    cx: &mut Context<SheprdWindow>,
+) -> bool {
+    let valid_owner = window.window_handle().window_id() == runtime
+        && view.logical_window_id == Some(owner)
+        && cx.try_global::<WindowState>().is_some_and(|state| {
+            state.logical_id_for(runtime) == Some(owner)
+                && state.owner(space) == Some(owner)
+                && state.record(owner).is_some_and(|record| record.open)
+        });
+    if !valid_owner || view.menu.page.is_some() {
+        return false;
+    }
+    let Some(index) = view.endpoints.iter().position(|endpoint| {
+        SessionRoute::for_endpoint(endpoint, space.keeper).is_ok_and(|route| route == space.route)
+    }) else {
+        return false;
+    };
+    if !view.marked.is_empty()
+        || view
+            .last_input
+            .is_some_and(|last| now.saturating_duration_since(last) < TYPING)
+    {
+        view.endpoints[index].focus_requested = Some(space.clone());
+        return false;
+    }
+    if index != view.selected_endpoint {
+        let endpoint = view.endpoints[index].id.clone();
+        if !view.switch_endpoint(&endpoint, cx) {
+            return false;
+        }
+    }
+    let selection_changed = cx
+        .try_global::<WindowState>()
+        .and_then(|state| state.record(owner))
+        .is_some_and(|record| record.selected.as_ref() != Some(space));
+    if selection_changed {
+        if let Err(error) = cx
+            .global_mut::<WindowState>()
+            .set_selected(owner, Some(space.clone()))
+        {
+            tracing::debug!(%error, "Cannot persist passive Space selection");
+            return false;
+        }
+    }
+    if selection_changed {
+        cx.notify();
+    }
+    true
 }

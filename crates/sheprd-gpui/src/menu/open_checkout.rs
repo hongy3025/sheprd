@@ -56,9 +56,11 @@ impl SheprdWindow {
             "focus": true,
             "trust_repository": false,
         });
-        if !self.request_focus_change(&fl!("open-checkout-operation"), None, |handle, boot| {
-            handle.request(boot, Method::WorkspaceCreate, params)
-        }) && self.local_error.is_none()
+        if !self.request_space_creation_focus_change(
+            &fl!("open-checkout-operation"),
+            Method::WorkspaceCreate,
+            params,
+        ) && self.local_error.is_none()
         {
             self.local_error = Some(fl!("open-checkout-disconnected"));
         }

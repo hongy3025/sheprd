@@ -103,6 +103,7 @@ impl WorkspaceTarget {
             },
             keeper: Keeper::App,
             muted: false,
+            move_group: None,
         }
     }
 }
@@ -127,10 +128,10 @@ impl SheprdWindow {
             self.endpoints[self.selected_endpoint].generation,
         );
         let muted = self.muted_on_selected(crate::notification_mutes::Scope::Workspace, id, cx);
-        self.menu.target = Some(WorkspaceTarget {
-            muted,
-            ..WorkspaceTarget::kept(workspace)
-        });
+        let mut target = WorkspaceTarget::kept(workspace);
+        target.muted = muted;
+        target.move_group = super::move_to_window::group_for(self, Keeper::App, id);
+        self.menu.target = Some(target);
         self.menu.anchor = anchor;
         self.menu.page = Some(Page::Workspace);
         self.refresh_workspace_pr();

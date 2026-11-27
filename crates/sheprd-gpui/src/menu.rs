@@ -13,6 +13,7 @@ mod cloud_create;
 mod cloud_destroy;
 mod colors;
 pub(crate) mod devices;
+mod dialog_page;
 mod fan_out;
 mod git;
 mod github;

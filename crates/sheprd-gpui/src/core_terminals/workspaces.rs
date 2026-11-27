@@ -8,10 +8,12 @@
 use super::{Host, Purpose, WORKSPACE};
 use crate::{
     SheprdWindow,
-    browser::{Location, Scope, Store, scope},
+    browser::{Location, Scope, Store, core_scope},
     i18n::fl,
+    navigation::NavigationTarget,
     reorder::Beside,
     window::Flash,
+    window_ownership::{SessionRoute, SpaceKey},
 };
 use gpui::{prelude::*, *};
 use sheprd_backend::Spawn;
@@ -35,10 +37,25 @@ impl SheprdWindow {
             .in_front
             .as_ref()
             .filter(|(chosen, _)| *chosen == scope)
-            .and_then(|(_, id)| session.workspace(id));
+            .and_then(|(_, id)| session.workspace(id))
+            .filter(|workspace| {
+                self.owns_space(
+                    self.selected_endpoint,
+                    sheprd_session::Keeper::App,
+                    &workspace.id,
+                )
+            });
         let chosen = match chosen {
             Some(workspace) => Some(workspace),
-            None if self.live.herdr_1_unavailable() => session.workspaces.first(),
+            None if self.live.herdr_1_unavailable() => {
+                session.workspaces.iter().find(|workspace| {
+                    self.owns_space(
+                        self.selected_endpoint,
+                        sheprd_session::Keeper::App,
+                        &workspace.id,
+                    )
+                })
+            }
             None => None,
         };
         chosen.map(|workspace| workspace.id.as_str())
@@ -48,7 +65,10 @@ impl SheprdWindow {
     pub(crate) fn is_kept_workspace(&self, id: &str) -> bool {
         self.core_terminals
             .session_of(&scope_of(self))
-            .is_some_and(|session| session.workspace(id).is_some())
+            .is_some_and(|session| {
+                session.workspace(id).is_some()
+                    && self.owns_space(self.selected_endpoint, sheprd_session::Keeper::App, id)
+            })
     }
 
     /// Brings a kept workspace to the front; whether it is one.
@@ -58,6 +78,12 @@ impl SheprdWindow {
         }
         self.core_terminals.in_front = Some((scope_of(self), id.to_owned()));
         self.core_terminals.reveal = true;
+        if let Some(endpoint) = self.endpoints.get(self.selected_endpoint)
+            && let Ok(route) = SessionRoute::for_endpoint(endpoint, sheprd_session::Keeper::App)
+            && let Ok(space) = SpaceKey::new(route, sheprd_session::Keeper::App, id)
+        {
+            self.remember_space_selection(space, cx);
+        }
         cx.notify();
         true
     }
@@ -202,6 +228,18 @@ impl SheprdWindow {
         }
         match self.kept_workspace_at(&cwd) {
             Some(id) => {
+                let space = self.core_host().and_then(|index| {
+                    let endpoint = &self.endpoints[index];
+                    let keeper = sheprd_session::Keeper::App;
+                    SessionRoute::for_endpoint(endpoint, keeper)
+                        .ok()
+                        .and_then(|route| SpaceKey::new(route, keeper, id.clone()).ok())
+                });
+                if let Some(space) = space
+                    && self.navigate_to_owner(space, NavigationTarget::Workspace(id.clone()), cx)
+                {
+                    return;
+                }
                 self.focus_kept_workspace(&id, cx);
             }
             None => self.new_kept_workspace(Some(label), Some(cwd), cx),
@@ -241,7 +279,8 @@ impl SheprdWindow {
     /// host is shown. Runs and lanes close and open through their own host.
     #[cfg(test)]
     pub(crate) fn local_kept_scope(&self) -> Option<Scope> {
-        self.core_host().map(|index| scope(&self.endpoints[index]))
+        self.core_host()
+            .map(|index| core_scope(&self.endpoints[index]))
     }
 
     /// The workspace kept for `scope` whose folder is `cwd`, whichever host
@@ -325,6 +364,7 @@ impl SheprdWindow {
         cx: &mut Context<Self>,
     ) -> Option<String> {
         let id = self.keep_workspace(label, cwd, cx)?;
+        self.claim_created_space(self.selected_endpoint, sheprd_session::Keeper::App, &id, cx);
         self.focus_kept_workspace(&id, cx);
         Some(id)
     }
@@ -592,5 +632,5 @@ pub(crate) fn kept_label(label: Option<&str>, cwd: Option<&Path>) -> (String, bo
 }
 
 pub(super) fn scope_of(window: &SheprdWindow) -> Scope {
-    scope(&window.endpoints[window.selected_endpoint])
+    core_scope(&window.endpoints[window.selected_endpoint])
 }

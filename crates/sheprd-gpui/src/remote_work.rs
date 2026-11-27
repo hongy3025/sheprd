@@ -79,11 +79,11 @@ impl SheprdWindow {
         let pending = std::mem::take(&mut self.remote_work.pending);
         for mut pending in pending {
             let current = self.endpoints.iter().any(|endpoint| {
-                crate::browser::scope(endpoint) == pending.scope
+                crate::browser::scope_matches(endpoint, &pending.scope)
                     && endpoint.saved_target() == &pending.endpoint
             }) && self
                 .core_terminals
-                .hub_of(&Host::Remote(pending.scope.clone()))
+                .hub_of(&Host::of(&pending.scope))
                 .and_then(|hub| hub.backend())
                 .is_some_and(|backend| {
                     !backend.core().is_lost()
@@ -194,7 +194,7 @@ impl SheprdWindow {
                 let Some(endpoint) = self
                     .endpoints
                     .iter()
-                    .find(|endpoint| crate::browser::scope(endpoint) == found.scope)
+                    .find(|endpoint| crate::browser::scope_matches(endpoint, &found.scope))
                 else {
                     continue;
                 };

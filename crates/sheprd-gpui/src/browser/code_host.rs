@@ -3,7 +3,7 @@
 //! VS Code, that host's own (see [`crate::code_server::host`]), which opens
 //! the workspace's folder there. Each server keeps its own address, answer,
 //! and pages: moving between workspaces on different hosts disturbs neither.
-use super::{Scope, code::CodeServer, view::scope};
+use super::{Scope, code::CodeServer};
 use crate::{
     SheprdWindow,
     code_server::{Hosts, Launcher, Startup},
@@ -113,11 +113,11 @@ impl SheprdWindow {
                     }
                     _ => CodeHost::Local,
                 };
-                (scope(endpoint), served)
+                (crate::browser::host_scope(endpoint), served)
             })
             .collect();
         let host = host.clone();
-        move |tab: &Scope| match mine.iter().find(|(scope, _)| scope == tab) {
+        move |tab: &Scope| match mine.iter().find(|(scope, _)| scope.same_host(tab)) {
             Some((_, served)) => *served == host,
             None => host == CodeHost::Local && tab.is_local(),
         }

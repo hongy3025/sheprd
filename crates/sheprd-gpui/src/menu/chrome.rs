@@ -4,6 +4,9 @@
 
 // i18n: migrated
 mod keys;
+mod labels;
+
+use labels::menu_item_label;
 
 use super::{MENU_MARGIN, Page, WorkspaceAction, devices::rail};
 use crate::direction::Logical;
@@ -464,7 +467,10 @@ impl SheprdWindow {
                     } else if page == Page::PaneProcesses {
                         // Name, command, pid, CPU and memory columns.
                         560.
-                    } else if matches!(page, Page::MovePane | Page::MoveTab | Page::CoreMove) {
+                    } else if matches!(
+                        page,
+                        Page::MovePane | Page::MoveTab | Page::MoveWindow | Page::CoreMove
+                    ) {
                         240.
                     } else {
                         360.
@@ -574,6 +580,8 @@ impl SheprdWindow {
                     Page::Install
                         | Page::AgentSkill
                         | Page::AppRename
+                        | Page::WindowDestroy
+                        | Page::WindowRename
                         | Page::VersionMismatch
                         | Page::OpenCheckout
                         | Page::OpenLink
@@ -703,6 +711,8 @@ impl SheprdWindow {
                     (popover.unwrap_or_default() - px(36.)).max(px(0.)),
                     cx,
                 ));
+        } else if page == Page::MoveWindow {
+            panel = panel.child(self.render_move_to_window(cx));
         } else if let Page::Dialog(action) = page {
             panel = panel.child(self.render_workspace_dialog(action, cx));
         } else if page == Page::CarryPane {
@@ -776,7 +786,7 @@ impl SheprdWindow {
             panel = panel.child(self.render_port_signal(cx));
         } else if page == Page::RemoteUpdate {
             panel = panel.child(self.render_remote_update(cx));
-        } else if let Some(body) = self.cloud_batch_page(cx) {
+        } else if let Some(body) = self.optional_dialog_page(cx) {
             panel = panel.child(body);
         } else if let Some(body) = self.automation_dialog_page(cx) {
             panel = panel.child(body);
@@ -964,31 +974,5 @@ impl SheprdWindow {
             )
             .on_key_down(cx.listener(Self::menu_key_down))
             .child(placed)
-    }
-}
-
-/// What the menu shows for `item`, one of [`SheprdWindow::menu_items`]'
-/// keys, which stay English as its selectors and dispatch do.
-fn menu_item_label(item: &str) -> String {
-    match item {
-        "settings" => fl!("menu-chrome-settings"),
-        "shortcuts" => fl!("menu-chrome-shortcuts"),
-        "themes" => fl!("menu-chrome-themes"),
-        "increase font size" => fl!("menu-chrome-increase-font-size"), // i18n: data
-        "decrease font size" => fl!("menu-chrome-decrease-font-size"), // i18n: data
-        "reset font size" => fl!("menu-chrome-reset-font-size"),       // i18n: data
-        "command palette" => fl!("menu-chrome-command-palette"),       // i18n: data
-        "workspaces" => fl!("menu-chrome-workspaces"),
-        "reload GUI config" => fl!("menu-chrome-reload-gui-config"), // i18n: data
-        "app updates" => fl!("menu-chrome-app-updates"),             // i18n: data
-        "preview app update" => fl!("menu-chrome-preview-app-update"), // i18n: data
-        "GitHub sign-in" => fl!("menu-chrome-github-sign-in"),       // i18n: data
-        "about" => fl!("menu-chrome-about"),
-        "reload daemon config" => fl!("menu-chrome-reload-daemon-config"), // i18n: data
-        "update ready" => fl!("menu-chrome-update-ready"),                 // i18n: data
-        "what's new" => fl!("menu-chrome-whats-new"),                      // i18n: data
-        "detach" => fl!("menu-chrome-detach"),
-        "reconnect" => fl!("menu-chrome-reconnect"),
-        item => item.to_owned(),
     }
 }

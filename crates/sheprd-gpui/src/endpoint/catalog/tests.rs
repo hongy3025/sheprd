@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 #[test]
 fn explicit_socket_never_reads_shared_catalog() {
-    let mut catalog = Catalog::new(&ConnectTarget::Socket("/unused.sock".into()));
+    let mut catalog =
+        Catalog::with_restore_route(&ConnectTarget::Socket("/unused.sock".into()), None, None);
     assert!(catalog.poll().is_none());
     assert!(catalog.pending.is_none());
     catalog.choose(LOCAL);
@@ -14,10 +15,14 @@ fn explicit_socket_never_reads_shared_catalog() {
     assert!(catalog.poll_write().is_none());
     assert!(catalog.writing.is_none());
     assert!(
-        Catalog::new(&ConnectTarget::Session {
-            name: "test".into(),
-            development: true
-        })
+        Catalog::with_restore_route(
+            &ConnectTarget::Session {
+                name: "test".into(),
+                development: true,
+            },
+            None,
+            None,
+        )
         .development
             == Some(true)
     );
@@ -25,7 +30,7 @@ fn explicit_socket_never_reads_shared_catalog() {
 
 #[test]
 fn selection_writes_are_serialized_and_failure_keeps_the_ui_choice() {
-    let mut catalog = Catalog::new(&ConnectTarget::Local);
+    let mut catalog = Catalog::with_restore_route(&ConnectTarget::Local, None, None);
     let (tx, rx) = mpsc::sync_channel(1);
     catalog.writing = Some(rx);
     catalog.choose("ssh:first");
@@ -55,8 +60,8 @@ fn desired_selection_is_client_local_and_catalog_changes_cancel_stale_restore() 
         #[cfg(feature = "cloud")]
         cloud: None,
     };
-    let mut first = Catalog::new(&ConnectTarget::Local);
-    let mut second = Catalog::new(&ConnectTarget::Local);
+    let mut first = Catalog::with_restore_route(&ConnectTarget::Local, None, None);
+    let mut second = Catalog::with_restore_route(&ConnectTarget::Local, None, None);
     first.accept(&update(true, Some(Some("ssh:a".into()))));
     second.accept(&update(true, Some(Some("ssh:a".into()))));
     second.choose(LOCAL);
@@ -69,7 +74,7 @@ fn desired_selection_is_client_local_and_catalog_changes_cancel_stale_restore() 
     assert!(!first.restore_pending);
     first.accept(&update(true, None));
     assert!(!first.restore_pending);
-    let mut clicked = Catalog::new(&ConnectTarget::Local);
+    let mut clicked = Catalog::with_restore_route(&ConnectTarget::Local, None, None);
     clicked.choose(LOCAL);
     clicked.accept(&update(true, Some(Some("ssh:a".into()))));
     assert_eq!(
@@ -86,6 +91,46 @@ fn desired_selection_is_client_local_and_catalog_changes_cancel_stale_restore() 
         cloud: None,
     });
     assert_eq!(second.desired, None);
+}
+
+#[test]
+fn focused_space_route_overrides_a_pending_catalog_selection() {
+    let mut catalog = Catalog::with_restore_route(
+        &ConnectTarget::Local,
+        Some(false),
+        Some(SessionRoute::HerdrLocal {
+            client_socket: "/old.sock".into(),
+        }),
+    );
+    catalog.select_route(SessionRoute::HerdrRemote {
+        endpoint_id: "ssh:a".into(),
+        session: "work".into(),
+    });
+    catalog.accept(&CatalogUpdate {
+        hosts: vec![host("a", true)],
+        wsl: Vec::new(),
+        selection: Some(Some("ssh:other".into())),
+        #[cfg(feature = "cloud")]
+        cloud: None,
+    });
+
+    assert_eq!(catalog.desired.as_deref(), Some("ssh:a"));
+    assert!(catalog.restore_pending);
+    assert_eq!(
+        catalog.target_for_device(&Device {
+            id: "ssh:a".into(),
+            label: "a".into(),
+            target: ConnectTarget::Ssh {
+                target: "user@a".into(),
+                session: "default".into(),
+            },
+            enabled: true,
+        }),
+        ConnectTarget::Ssh {
+            target: "user@a".into(),
+            session: "work".into(),
+        }
+    );
 }
 
 #[cfg(feature = "coder")]

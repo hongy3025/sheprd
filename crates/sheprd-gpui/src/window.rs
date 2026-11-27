@@ -41,12 +41,15 @@ mod links;
 mod monitors;
 pub(crate) use links::PressedLink;
 mod mouse;
+mod owner_navigation;
+pub(crate) mod ownership;
 mod pending_input;
 mod plugin_selection;
 pub(crate) mod prefix;
 mod recent_panes;
 mod reconnecting;
 mod regions;
+pub(crate) mod rename;
 mod rename_offer;
 mod render;
 pub(crate) use render::NoticeCard;
@@ -56,6 +59,7 @@ mod selection;
 mod server_keys;
 mod skill_offer;
 mod sound;
+mod space_creation;
 mod status_bar;
 pub(crate) mod system_notifications;
 mod tab_drag;
@@ -63,7 +67,6 @@ mod tab_drag;
 mod tab_float;
 mod tab_ghost;
 mod tab_strip;
-mod tab_tear;
 mod toasts;
 mod transfers;
 pub(crate) mod wsl_drop;
@@ -119,10 +122,10 @@ pub(crate) struct SheprdWindow {
     pub(crate) _poll: Task<()>,
     pub(crate) _prefix_interceptor: Subscription,
     pub(crate) _sidebar_invalidation: Subscription,
+    /// A Space moved into or out of this window.
+    pub(crate) _space_ownership: Option<Subscription>,
     /// Clears `chrome_region` when the terminal takes focus back.
     pub(crate) _terminal_focus: Subscription,
-    /// Lists again the tabs carried off to a window that closed.
-    pub(crate) _window_closed: Subscription,
     /// Another window may edit a note this one shows.
     pub(crate) _worktree_notes: Subscription,
     pub(crate) activation_deadline: Option<std::time::Instant>,
@@ -144,8 +147,6 @@ pub(crate) struct SheprdWindow {
     pub(crate) app_update_notes: crate::release_notes::Prepared,
     /// Where the App Updates notes are scrolled, read back to draw their bar.
     pub(crate) app_update_notes_scroll: ScrollHandle,
-    /// A tab torn off another window, waiting for its host to be listed.
-    pub(crate) arrival: Option<tab_tear::TornTab>,
     /// The activity bar's Automations section: every host's
     /// `herdr-automate` scripts and runs.
     pub(crate) automations: crate::automations::Automations,
@@ -190,6 +191,7 @@ pub(crate) struct SheprdWindow {
     pub(crate) copy_mode: Option<copy_mode::CopyModeState>,
     /// herdr-core (Herdr 2): the connection and the terminal tabs it shows.
     pub(crate) core_terminals: crate::core_terminals::CoreTerminals,
+    pub(crate) custom_title: Option<String>,
     /// Prepared daemon announcement and release notes text.
     pub(crate) daemon_text: crate::release_notes::DaemonText,
     /// Notes waiting for their agents to be ready for them.
@@ -288,6 +290,7 @@ pub(crate) struct SheprdWindow {
     pub(crate) local_error: Option<String>,
     /// Every port this computer's user listens on, for the Ports section.
     pub(crate) local_ports: crate::local_ports::LocalPorts,
+    pub(crate) logical_window_id: Option<crate::window_ownership::LogicalWindowId>,
     /// Draws the moving status marks the sidebar and the tab strip reserve
     /// room for; see `mark_layer`.
     pub(crate) mark_layer: Entity<crate::mark_layer::MarkLayer>,
@@ -326,6 +329,8 @@ pub(crate) struct SheprdWindow {
         std::collections::HashMap<crate::orchestrator::ViewId, crate::orchestrator::Orchestrator>,
     /// The activity bar's Overview page.
     pub(crate) overview: crate::overview::Page,
+    /// Space keys this logical window owns; `None` is only for unregistered fixtures.
+    pub(crate) owned_spaces: Option<std::collections::HashSet<crate::window_ownership::SpaceKey>>,
     pub(crate) painter: std::rc::Rc<std::cell::RefCell<terminal_painter::TerminalPainter>>,
     /// A pane moving to another device; a move outlives its menu.
     pub(crate) pane_carry: Option<crate::pane_menu::carry::Carry>,
@@ -334,6 +339,8 @@ pub(crate) struct SheprdWindow {
     pub(crate) pending_navigation: Option<OwnedNavigationTarget>,
     pub(crate) pending_releases: Vec<endpoint::Release>,
     pub(crate) pending_resize: Option<(ConnectOptions, std::time::Instant)>,
+    pub(crate) pending_space_creation: Option<space_creation::PendingSpaceCreation>,
+    pub(crate) pending_space_selection: Option<crate::window_ownership::SpaceKey>,
     pub(crate) pending_toast: Option<u64>,
     /// Remote ports forwarded to this machine; they end with the window.
     pub(crate) port_forwards: crate::port_forward::PortForwards,
@@ -346,6 +353,14 @@ pub(crate) struct SheprdWindow {
     pub(crate) pressed_terminal_link: Option<PressedLink>,
     /// Ctrl-Tab's order: the panes focused on any endpoint, most recent first.
     pub(crate) recent_panes: recent_panes::RecentPanes,
+    pub(crate) reconciled_sessions: std::collections::HashMap<
+        (
+            crate::window_ownership::SessionRoute,
+            sheprd_session::Keeper,
+        ),
+        std::sync::Arc<sheprd_session::Session>,
+    >,
+    pub(crate) reconciled_space_revision: u64,
     /// The terminal grid's cached regions; see `host_regions`.
     pub(crate) regions: Vec<regions::RegionLayers>,
     /// Pages remote agents asked for, waiting for their port's forward.
@@ -420,6 +435,7 @@ pub(crate) struct SheprdWindow {
     pub(crate) sidebar_width: Option<f32>,
     /// Shared by every window; see `app::shared_sound`.
     pub(crate) sound: std::rc::Rc<crate::sound::Service>,
+    pub(crate) space_ownership_revision: u64,
     /// The resize cursor of the pane border under the pointer, if any.
     pub(crate) split_cursor: Option<CursorStyle>,
     pub(crate) split_drag: Option<mouse::SplitDrag>,
@@ -432,6 +448,8 @@ pub(crate) struct SheprdWindow {
     /// Notified in place of this view by a surface-only update, which redraws
     /// the window while the cached sidebar keeps its layout.
     pub(crate) surface_signal: Entity<SurfaceSignal>,
+    /// The route-qualified Space this window last had authority to present.
+    pub(crate) surface_space: Option<crate::window_ownership::SpaceKey>,
     pub(crate) system_load: crate::system_load::SystemLoad,
     /// A press on a tab that may lift it for reordering.
     pub(crate) tab_drag: Option<tab_drag::TabDrag>,
@@ -644,8 +662,9 @@ impl SheprdWindow {
         };
         let old_tab = focused_tab(&self.live);
         self.poll_endpoints(cx);
-        let own = window.window_handle().window_id();
-        self.follow_focus(own, std::time::Instant::now(), cx);
+        self.reconcile_space_owners(cx);
+        self.restore_pending_space_selection(cx);
+        self.follow_focus(window, std::time::Instant::now(), cx);
         if self
             .icon_font_notice
             .observe(self.config.icon_font_missing, self.live.surface.as_deref())
@@ -808,6 +827,12 @@ impl SheprdWindow {
         self.resize();
         self.refresh_palette(window, cx);
         self.report_focus();
-        self.sync_window_title(window);
+        if self.sync_window_title(window) {
+            if cx.has_global::<crate::window_state::WindowState>() {
+                cx.global_mut::<crate::window_state::WindowState>()
+                    .set_live_title(window.window_handle().window_id(), self.title.clone());
+            }
+            crate::menus::install(cx);
+        }
     }
 }

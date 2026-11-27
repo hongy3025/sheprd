@@ -1,6 +1,6 @@
 ---
 name: herdr-gpui-browser
-description: "Use when, inside a Herdr pane (HERDR_ENV=1 or HC_TERMINAL_ID), a user asks to show a web page, HTML file, preview, or mockup in Sheprd; when a visual explanation or UI variants would help; or when an agent needs Sheprd-only state/actions such as memory, worktrees/checkpoints, PR/CI, security, automation approval, ports, cloud machines, phone remote control, windows/tabs, settings, Agent Sidebar summaries, or idle recaps."
+description: "Use when, inside a Herdr pane (HERDR_ENV=1 or HC_TERMINAL_ID), a user asks to show a web page, HTML file, preview, or mockup in Sheprd; when a visual explanation or UI variants would help; or when an agent needs Sheprd-only state/actions such as memory, worktrees/checkpoints, PR/CI, security, automation approval, ports, cloud machines, phone remote control, logical window and Space ownership, tabs, settings, Agent Sidebar summaries, or idle recaps."
 ---
 <!-- herdr-gpui-managed-skill v1: Sheprd keeps this file up to date. Edit a copy under another name to keep your changes. -->
 
@@ -365,7 +365,8 @@ what Sheprd shows or keeps.
 | Start a chat with another agent in a new tab, shown as a native chat view | `sheprd chat new claude`, then `sheprd chat` for its status |
 | Move a terminal agent into a native chat, keeping its conversation (an agent that is idle, in another pane) | `sheprd chat convert --pane ID`, then `sheprd chat` for its status |
 | Render existing Linux Codex/Claude conversations in their current panes | `sheprd config set chat.render_existing true` (needs `features.acp_chats`, on by default); `chat status --json` reports the session and input mode |
-| List or focus the app's windows and its own tabs | `sheprd window`, `sheprd tab`, `sheprd tab focus ID` |
+| List or focus logical windows; open, close, rename, or request destruction; move/focus a primary Space in its owner | `sheprd window`, `sheprd window open ID`, `sheprd window close`, `sheprd window rename TITLE`, `sheprd window destroy ID`, `sheprd window move-space PRIMARY --to ID [--host HOST]`, `sheprd window focus-space SPACE [--host HOST]` |
+| List or focus the app's own tabs | `sheprd tab`, `sheprd tab focus ID` |
 | Read the alerts the user may have missed | `sheprd window alerts` |
 | Block until something happens in the app | `sheprd wait tab-closed ID --timeout 600`, `sheprd events --follow` |
 | Read or change a Sheprd setting | `sheprd config get KEY`, `sheprd config set KEY VALUE` |
@@ -400,6 +401,16 @@ keeps is refused rather than targeting an unrelated workspace. Chat
 conversion on Herdr 2 currently needs a local Claude process with an exact
 session record; Herdr 1 integration installation does not establish Herdr 2
 session identity.
+
+`sheprd window` lists logical IDs separately from native runtime IDs:
+`--window` uses runtime IDs, while `window open`, `window destroy`, and the
+destination of `window move-space` use logical IDs. `window close` preserves
+the logical record; `window destroy` requires an in-app confirmation and
+returns its Spaces to Main. Only move a primary Space; its linked children
+follow. `focus-space` explicitly opens and activates the owner. Herdr-reported
+passive focus only selects the owning Space and does not activate a native
+window. When Space IDs collide, pass `--host` from `host list`; explicit
+`--window` must name the Space owner for move/focus.
 
 Some commands only open the app's dialog and the user confirms there:
 restoring a checkpoint, teleporting a worktree, fanning out a prompt, running

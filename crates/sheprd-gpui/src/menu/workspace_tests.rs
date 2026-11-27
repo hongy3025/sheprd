@@ -19,6 +19,7 @@ mod kept_worktrees;
 mod left_checkout;
 mod left_checkout_lookup;
 mod merged_removal;
+mod move_to_window;
 mod mute;
 mod naming;
 mod pull_requests;

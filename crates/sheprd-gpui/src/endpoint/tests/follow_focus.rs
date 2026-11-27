@@ -1,8 +1,7 @@
-//! A focus asked for on a background host takes the window there, and
-//! nothing else a background host does may.
+//! Passive focus is recognized only from an established, non-navigating
+//! projection; routing to a logical owner is covered by `window::tests`.
 use super::*;
-use crate::sidebar::layout_tests::{fixture_window, snapshot};
-use gpui::{TestAppContext, VisualTestContext};
+use crate::{sidebar::layout_tests::snapshot, state::SurfaceActivation};
 use sheprd_client::protocol::ClientShellSnapshot;
 
 const HOST: &str = "ssh:homelab";
@@ -11,6 +10,14 @@ fn on_tab(tab: &str, revision: u64) -> ClientShellSnapshot {
     let mut snapshot = snapshot(1);
     snapshot.focused_workspace_id = Some("w0".into());
     snapshot.focused_tab_id = Some(tab.into());
+    snapshot.revision = revision;
+    snapshot
+}
+
+fn on_space(space: &str, revision: u64) -> ClientShellSnapshot {
+    let mut snapshot = snapshot(40);
+    snapshot.focused_workspace_id = Some(space.into());
+    snapshot.focused_tab_id = None;
     snapshot.revision = revision;
     snapshot
 }
@@ -29,11 +36,6 @@ fn remote() -> Endpoint {
     endpoint
 }
 
-/// Delivers `snapshot` as the worker does and lets the endpoint take it.
-fn receive(endpoint: &mut Endpoint, snapshot: ClientShellSnapshot) {
-    receive_at(endpoint, snapshot, Instant::now());
-}
-
 fn receive_at(endpoint: &mut Endpoint, snapshot: ClientShellSnapshot, now: Instant) {
     endpoint
         .connection
@@ -44,243 +46,113 @@ fn receive_at(endpoint: &mut Endpoint, snapshot: ClientShellSnapshot, now: Insta
     endpoint.poll(now);
 }
 
-/// Whether going from `old` to `new` on a background host is noted.
 fn noted(old: ClientShellSnapshot, new: ClientShellSnapshot) -> bool {
     let mut endpoint = remote();
-    receive(&mut endpoint, old);
+    receive_at(&mut endpoint, old, Instant::now());
     assert!(
-        !endpoint.focus_requested,
-        "a first snapshot asks for nothing"
+        endpoint.focus_requested.is_none(),
+        "first snapshots are baselines"
     );
-    receive(&mut endpoint, new);
-    endpoint.focus_requested
+    receive_at(&mut endpoint, new, Instant::now());
+    endpoint.focus_requested.is_some()
 }
 
 #[test]
-fn a_move_between_existing_tabs_is_a_focus_asked_for() {
+fn a_move_between_existing_tabs_is_noted() {
     assert!(noted(on_tab("t0", 1), on_tab("t1", 2)));
 }
 
 #[test]
-fn staying_on_a_tab_asks_for_nothing() {
+fn a_tabless_focus_between_existing_spaces_is_noted() {
+    let mut from = on_space("w0", 1);
+    let mut to = on_space("w3", 2);
+    from.tabs.clear();
+    to.tabs.clear();
+    assert!(noted(from, to));
+}
+
+#[test]
+fn a_workspace_focus_without_a_previous_space_is_a_baseline() {
+    let mut first = on_space("w0", 1);
+    first.focused_workspace_id = None;
+    assert!(!noted(first, on_space("w3", 2)));
+}
+
+#[test]
+fn a_new_workspace_taking_focus_is_not_a_passive_move() {
+    let from = on_tab("t0", 1);
+    let mut opened = on_space("w39", 2);
+    opened.tabs.clear();
+    assert!(!noted(from, opened));
+}
+
+#[test]
+fn staying_on_a_tab_or_moving_its_pane_is_not_space_focus() {
     assert!(!noted(on_tab("t0", 1), on_tab("t0", 2)));
-    // The daemon shares a tab's focused pane among its clients: this may be
-    // someone at a terminal on the host.
     let mut other_pane = on_tab("t0", 2);
     other_pane.focused_pane_id = Some("p1".into());
     assert!(!noted(on_tab("t0", 1), other_pane));
 }
 
 #[test]
-fn closing_the_focused_tab_is_not_a_focus_asked_for() {
+fn closing_or_opening_a_focused_tab_is_not_a_passive_move() {
     let mut closed = on_tab("t1", 2);
     closed.tabs.retain(|tab| tab.tab_id != "t0");
     assert!(!noted(on_tab("t0", 1), closed));
-}
 
-#[test]
-fn a_tab_opening_with_focus_does_not_take_the_window() {
     let mut before = on_tab("t0", 1);
     before.tabs.retain(|tab| tab.tab_id != "t1");
     assert!(!noted(before, on_tab("t1", 2)));
 }
 
 #[test]
-fn a_restarted_daemon_is_not_a_focus_asked_for() {
+fn a_restarted_daemon_is_not_a_passive_focus() {
     let mut restarted = on_tab("t1", 2);
     restarted.boot_id = "another-boot".into();
     assert!(!noted(on_tab("t0", 1), restarted));
 }
 
 #[test]
-fn a_snapshot_without_a_focused_tab_asks_for_nothing() {
-    let mut none = on_tab("t0", 1);
-    none.focused_tab_id = None;
-    assert!(!noted(none.clone(), on_tab("t1", 2)));
-    let mut gone = none;
-    gone.revision = 3;
-    assert!(!noted(on_tab("t0", 2), gone));
+fn a_private_navigation_barrier_is_not_a_passive_focus() {
+    let mut endpoint = remote();
+    receive_at(&mut endpoint, on_space("w0", 1), Instant::now());
+    endpoint.live.activation = Some(SurfaceActivation {
+        request: "private-focus".into(),
+        boot: "boot".into(),
+        revision: Some(1),
+        failed: false,
+        focus: Some(NavigationTarget::Workspace("w3".into())),
+        active: true,
+    });
+    receive_at(&mut endpoint, on_space("w3", 2), Instant::now());
+    assert!(endpoint.focus_requested.is_none());
 }
 
 #[test]
-fn a_replaced_connection_forgets_a_focus_it_saw() {
+fn a_focus_shortly_after_leaving_is_ignored_but_a_later_one_is_noted() {
     let mut endpoint = remote();
-    receive(&mut endpoint, on_tab("t0", 1));
-    receive(&mut endpoint, on_tab("t1", 2));
+    let left = Instant::now();
+    receive_at(&mut endpoint, on_tab("t0", 1), left);
+    endpoint.left_at = Some(left);
+    receive_at(
+        &mut endpoint,
+        on_tab("t1", 2),
+        left + Duration::from_millis(500),
+    );
+    assert!(endpoint.focus_requested.is_none());
+    receive_at(
+        &mut endpoint,
+        on_tab("t0", 3),
+        left + Duration::from_secs(5),
+    );
+    assert!(endpoint.focus_requested.is_some());
+}
+
+#[test]
+fn replacing_a_connection_forgets_a_focus_it_saw() {
+    let mut endpoint = remote();
+    receive_at(&mut endpoint, on_tab("t0", 1), Instant::now());
+    receive_at(&mut endpoint, on_tab("t1", 2), Instant::now());
     endpoint.stop();
-    assert!(!endpoint.focus_requested);
-}
-
-/// A window on Local holding a background connection to the host.
-fn window_beside_host(
-    cx: &mut TestAppContext,
-) -> (gpui::Entity<SheprdWindow>, &mut VisualTestContext) {
-    cx.add_window_view(|window, cx| {
-        let mut view = fixture_window(window, cx);
-        let mut endpoint = remote();
-        receive(&mut endpoint, on_tab("t0", 1));
-        view.endpoints.push(endpoint);
-        view
-    })
-}
-
-/// The same window, once the daemon has moved the host to another tab.
-fn window_with_focus_asked_for(
-    cx: &mut TestAppContext,
-) -> (gpui::Entity<SheprdWindow>, &mut VisualTestContext) {
-    let (view, cx) = window_beside_host(cx);
-    ask_for_focus(&view, on_tab("t1", 2), cx);
-    (view, cx)
-}
-
-fn ask_for_focus(
-    view: &gpui::Entity<SheprdWindow>,
-    moved: ClientShellSnapshot,
-    cx: &mut VisualTestContext,
-) {
-    view.update(cx, |view, _| {
-        receive(&mut view.endpoints[1], moved);
-        assert!(view.endpoints[1].focus_requested);
-    });
-}
-
-fn follow(view: &gpui::Entity<SheprdWindow>, now: Instant, cx: &mut VisualTestContext) {
-    cx.update(|window, cx| {
-        let own = window.window_handle().window_id();
-        view.update(cx, |view, cx| view.follow_focus(own, now, cx));
-    });
-}
-
-fn shown(view: &gpui::Entity<SheprdWindow>, cx: &mut VisualTestContext) -> String {
-    view.read_with(cx, |view, _| {
-        view.endpoints[view.selected_endpoint].id.clone()
-    })
-}
-
-#[gpui::test]
-fn the_window_follows_a_focus_without_touching_the_saved_selection(cx: &mut TestAppContext) {
-    let (view, cx) = window_with_focus_asked_for(cx);
-    follow(&view, Instant::now(), cx);
-    assert_eq!(shown(&view, cx), HOST);
-    view.read_with(cx, |view, _| {
-        assert_eq!(view.catalog.desired, None);
-        assert!(view.catalog.queued_write.is_none());
-        assert!(!view.endpoints[1].focus_requested);
-    });
-}
-
-#[gpui::test]
-fn a_host_just_left_answers_the_windows_own_click_without_taking_it_back(cx: &mut TestAppContext) {
-    let (view, cx) = window_beside_host(cx);
-    let left = Instant::now();
-    let later = left + Duration::from_secs(5);
-    view.update(cx, |view, _| {
-        view.endpoints[1].left_at = Some(left);
-        let answer = left + Duration::from_millis(500);
-        receive_at(&mut view.endpoints[1], on_tab("t1", 2), answer);
-        assert!(!view.endpoints[1].focus_requested);
-    });
-    follow(&view, later, cx);
-    assert_eq!(shown(&view, cx), LOCAL);
-    // A later focus is someone asking again.
-    view.update(cx, |view, _| {
-        receive_at(&mut view.endpoints[1], on_tab("t0", 3), later);
-    });
-    follow(&view, later, cx);
-    assert_eq!(shown(&view, cx), HOST);
-}
-
-#[gpui::test]
-fn typing_past_the_leaving_guard_does_not_bring_a_click_back(cx: &mut TestAppContext) {
-    let (view, cx) = window_beside_host(cx);
-    let left = Instant::now();
-    let typed = left + Duration::from_secs(3);
-    view.update(cx, |view, _| {
-        view.endpoints[1].left_at = Some(left);
-        let answer = left + Duration::from_millis(500);
-        receive_at(&mut view.endpoints[1], on_tab("t1", 2), answer);
-        view.last_input = Some(typed);
-    });
-    follow(&view, typed + Duration::from_millis(500), cx);
-    follow(&view, typed + Duration::from_secs(2), cx);
-    assert_eq!(shown(&view, cx), LOCAL);
-}
-
-#[gpui::test]
-fn a_change_of_host_settles_a_focus_held_by_typing(cx: &mut TestAppContext) {
-    let (view, cx) = window_beside_host(cx);
-    let typed = Instant::now();
-    view.update(cx, |view, cx| {
-        assert!(view.switch_endpoint(HOST, cx));
-        view.last_input = Some(typed);
-        // A click in the shown host, whose answer the typing holds.
-        receive(&mut view.endpoints[1], on_tab("t1", 2));
-        assert!(view.endpoints[1].focus_requested);
-        assert!(view.switch_endpoint(LOCAL, cx));
-        assert!(!view.endpoints[1].focus_requested);
-    });
-    follow(&view, typed + Duration::from_secs(2), cx);
-    assert_eq!(shown(&view, cx), LOCAL);
-}
-
-#[gpui::test]
-fn a_focus_waits_for_the_user_to_stop_typing(cx: &mut TestAppContext) {
-    let (view, cx) = window_with_focus_asked_for(cx);
-    let typed = Instant::now();
-    view.update(cx, |view, _| view.last_input = Some(typed));
-    follow(&view, typed + Duration::from_millis(500), cx);
-    assert_eq!(shown(&view, cx), LOCAL);
-    follow(&view, typed + Duration::from_secs(2), cx);
-    assert_eq!(shown(&view, cx), HOST);
-}
-
-#[gpui::test]
-fn a_focus_waits_for_a_composition_to_end(cx: &mut TestAppContext) {
-    let (view, cx) = window_with_focus_asked_for(cx);
-    view.update(cx, |view, _| view.marked = "\u{304b}".into());
-    follow(&view, Instant::now(), cx);
-    assert_eq!(shown(&view, cx), LOCAL);
-    view.read_with(cx, |view, _| assert_eq!(view.marked, "\u{304b}"));
-    view.update(cx, |view, _| view.marked.clear());
-    follow(&view, Instant::now(), cx);
-    assert_eq!(shown(&view, cx), HOST);
-}
-
-#[gpui::test]
-fn an_open_dialog_keeps_the_window_and_the_focus_is_not_kept_for_later(cx: &mut TestAppContext) {
-    let (view, cx) = window_with_focus_asked_for(cx);
-    view.update(cx, |view, _| {
-        view.menu.page = Some(crate::menu::Page::Devices);
-    });
-    follow(&view, Instant::now(), cx);
-    assert_eq!(shown(&view, cx), LOCAL);
-    view.update(cx, |view, _| view.menu.page = None);
-    follow(&view, Instant::now(), cx);
-    assert_eq!(shown(&view, cx), LOCAL);
-}
-
-#[gpui::test]
-fn the_shown_host_has_nothing_to_follow(cx: &mut TestAppContext) {
-    let (view, cx) = window_with_focus_asked_for(cx);
-    view.update(cx, |view, cx| {
-        assert!(view.switch_endpoint(HOST, cx));
-        view.endpoints[1].focus_requested = true;
-    });
-    follow(&view, Instant::now() + Duration::from_secs(5), cx);
-    assert_eq!(shown(&view, cx), HOST);
-    view.read_with(cx, |view, _| assert!(!view.endpoints[1].focus_requested));
-}
-
-#[gpui::test]
-fn one_window_follows_and_another_stays_where_it_is(cx: &mut TestAppContext) {
-    let mut second_cx = cx.clone();
-    let (first, cx) = window_with_focus_asked_for(cx);
-    let (second, second_cx) = window_with_focus_asked_for(&mut second_cx);
-    follow(&first, Instant::now(), cx);
-    assert_eq!(shown(&first, cx), HOST);
-    follow(&second, Instant::now(), second_cx);
-    assert_eq!(shown(&second, second_cx), LOCAL);
-    second.read_with(second_cx, |view, _| {
-        assert!(!view.endpoints[1].focus_requested)
-    });
+    assert!(endpoint.focus_requested.is_none());
 }

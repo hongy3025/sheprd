@@ -128,6 +128,7 @@ fn every_own_variant_has_a_message() {
             limit: 4096,
         },
         Error::UnsupportedCommand,
+        Error::WindowOwnership(crate::window_ownership::Error::LinkedSpaceCannotMove),
         Error::WorkspaceCheckoutChanged,
         Error::WorkspaceGroupChanged,
         Error::WorkspaceRepositoryChanged,

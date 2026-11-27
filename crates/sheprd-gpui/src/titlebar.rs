@@ -506,8 +506,8 @@ impl SheprdWindow {
             // until it is hidden and they would leave with it.
             .when(!self.menu_bar_shown(), |end| {
                 let enabled = crate::menus::IN_WINDOW && self.config.show_window_controls;
-                end.children(controls(enabled, window, &self.theme, |window, _| {
-                    window.remove_window();
+                end.children(controls(enabled, window, &self.theme, |window, cx| {
+                    crate::window::ownership::close_current_window(window, cx);
                 }))
             })
     }

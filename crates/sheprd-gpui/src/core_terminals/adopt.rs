@@ -10,7 +10,7 @@
 use super::hosts::Host;
 use crate::{
     SheprdWindow,
-    browser::{Location, Store, scope},
+    browser::{Location, Store, core_scope},
 };
 use gpui::Context;
 use sheprd_backend::TerminalId;
@@ -65,7 +65,9 @@ impl SheprdWindow {
                 .all()
                 .map(|info| (info.id.as_str(), &info.labels)),
         );
-        let local = self.core_host().map(|index| scope(&self.endpoints[index]));
+        let local = self
+            .core_host()
+            .map(|index| core_scope(&self.endpoints[index]));
         let wanted: Vec<_> = self
             .core_terminals
             .infos
@@ -84,7 +86,7 @@ impl SheprdWindow {
                 }
                 let labelled = sheprd_session::labelled_workspace(&info.labels)?;
                 let index = self.endpoint_of_session(labelled.session)?;
-                let scope = scope(&self.endpoints[index]);
+                let scope = core_scope(&self.endpoints[index]);
                 let known = store.kept_workspace(&scope, labelled.id).is_some()
                     || self
                         .live_at(index)

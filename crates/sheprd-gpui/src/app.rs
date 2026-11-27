@@ -115,7 +115,10 @@ fn open_window_placed(
     cx: &mut App,
     #[cfg(feature = "integration-test")] fixture: bool,
 ) -> Result<WindowHandle<SheprdWindow>> {
-    let (bounds, display_id) = placement.unwrap_or_else(|| {
+    let (bounds, display_id) = if let Some(placement) = placement {
+        crate::window_state::WindowState::begin_explicit(cx)?;
+        placement
+    } else {
         // Cascade rather than stack windows exactly, so a new one is visible at once.
         let existing = cx
             .windows()
@@ -125,14 +128,57 @@ fn open_window_placed(
         let step = px(28. * existing.min(6) as f32);
         let mut bounds = Bounds::centered(None, size(px(1200.), px(780.)), cx);
         bounds.origin += point(step, step);
-        crate::window_state::WindowState::placement(bounds, cx)
-    });
-    cx.open_window(
+        crate::window_state::WindowState::placement(bounds, cx)?
+    };
+    open_window_at(
+        target,
+        updater,
+        (bounds, display_id),
+        cx,
+        #[cfg(feature = "integration-test")]
+        fixture,
+    )
+}
+
+pub(crate) fn open_record_window(
+    target: ConnectTarget,
+    record: crate::window_ownership::WindowRecord,
+    geometry: Option<crate::window_state::Geometry>,
+    cx: &mut App,
+) -> Result<WindowId> {
+    let default = Bounds::centered(None, size(px(1200.), px(780.)), cx);
+    let placement = crate::window_state::WindowState::open_record_placement(
+        record.id, &record, geometry, default, cx,
+    )?;
+    let window = open_window_at(
+        target,
+        updater::Updater::secondary(),
+        placement,
+        cx,
+        #[cfg(feature = "integration-test")]
+        false,
+    )?;
+    Ok(window.window_id())
+}
+
+fn open_window_at(
+    target: ConnectTarget,
+    updater: updater::Updater,
+    (bounds, display_id): Placement,
+    cx: &mut App,
+    #[cfg(feature = "integration-test")] fixture: bool,
+) -> Result<WindowHandle<SheprdWindow>> {
+    let pending_record = crate::window_state::WindowState::pending_record(cx);
+    let pending_id = pending_record.as_ref().map(|record| record.id);
+    let title = pending_record
+        .and_then(|record| record.custom_title)
+        .unwrap_or_else(|| WINDOW_TITLE.to_owned());
+    let opened = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             display_id,
             window_min_size: Some(size(px(640.), px(400.))),
-            titlebar: Some(titlebar::options(WINDOW_TITLE)),
+            titlebar: Some(titlebar::options(&title)),
             app_owns_titlebar_drag: cfg!(target_os = "macos"),
             app_id: Some(crate::constants::LINUX_APP_ID.into()),
             ..Default::default()
@@ -148,11 +194,29 @@ fn open_window_placed(
                     fixture,
                 );
                 view.updater = updater;
+                view.sync_window_title(window);
                 crate::window_state::WindowState::observe(window, cx);
+                if cx.has_global::<crate::window_state::WindowState>() {
+                    cx.global_mut::<crate::window_state::WindowState>()
+                        .set_live_title(window.window_handle().window_id(), view.title.clone());
+                }
                 view
             })
         },
-    )
+    );
+    if opened.is_err() {
+        if let (Some(id), true) = (
+            pending_id,
+            cx.has_global::<crate::window_state::WindowState>(),
+        ) {
+            cx.global_mut::<crate::window_state::WindowState>()
+                .cancel_pending_open(id);
+        }
+    }
+    if cx.has_global::<crate::window_state::WindowState>() {
+        menus::install(cx);
+    }
+    opened
 }
 
 /// What every run of the app sets up once its stores and first-frame
@@ -206,6 +270,22 @@ pub(crate) fn install_services(personal: bool, cx: &mut App) {
         // The menu shows the switch checked while it is on.
         menus::install(cx);
         cx.refresh_windows();
+    });
+    cx.on_action(|action: &crate::actions::ActivateLogicalWindow, cx| {
+        if let Err(error) = crate::window::ownership::activate_window_record(action.id, cx) {
+            tracing::warn!(%error, "Cannot activate logical window");
+        }
+    });
+    cx.on_action(|action: &crate::actions::RenameLogicalWindow, cx| {
+        crate::window::rename::begin_rename_record(action.id, cx);
+    });
+    cx.on_action(|action: &crate::actions::ResetLogicalWindowTitle, cx| {
+        if let Err(error) = crate::window::rename::reset_window_title(action.id, cx) {
+            tracing::warn!(%error, "Cannot reset logical window title");
+        }
+    });
+    cx.on_action(|action: &crate::actions::DestroyLogicalWindow, cx| {
+        crate::window::rename::begin_destroy_record(action.id, cx);
     });
     bind_keys(cx);
     menus::install(cx);
@@ -476,14 +556,27 @@ pub(crate) fn run() -> std::process::ExitCode {
     crate::composition::application(appearance.dark.config.backdrop.translucent())
         .with_assets(icons::Icons)
         .run(move |cx| {
-            let window_count = stores.window_count();
+            let startup_records = stores.startup_records();
             stores.install(cx);
+            if cx.has_global::<crate::window_state::WindowState>() {
+                let development = match &target {
+                    ConnectTarget::Socket(_) => None,
+                    ConnectTarget::Session { development, .. } => Some(*development),
+                    _ => Some(false),
+                };
+                cx.global_mut::<crate::window_state::WindowState>()
+                    .set_catalog_development(development);
+            }
             if let Some(link) = pending_link {
                 crate::link::follow::defer(link, cx);
             }
             cx.set_global(appearance.select(light_appearance(cx)));
             install_services(mode == LaunchMode::Normal, cx);
-            cx.on_window_closed(move |cx, _| {
+            cx.on_window_closed(move |cx, window_id| {
+                if cx.has_global::<crate::window_state::WindowState>() {
+                    cx.global_mut::<crate::window_state::WindowState>()
+                        .closed(window_id);
+                }
                 if cx.windows().is_empty() {
                     #[cfg(feature = "integration-test")]
                     if performance_test {
@@ -515,7 +608,7 @@ pub(crate) fn run() -> std::process::ExitCode {
                         let _ = _window.update(cx, |view, _, _| {
                             view.use_sound(sound);
                         });
-                        for _ in 1..window_count {
+                        for _ in startup_records.iter().skip(1) {
                             open_additional_window(target.clone(), cx);
                         }
                     }

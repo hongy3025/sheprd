@@ -58,7 +58,7 @@ impl SheprdWindow {
     fn visible_chat_panes(&self, cx: &App) -> Vec<String> {
         let primary = self.primary_group();
         let groups = self.drawn_group_slots();
-        let terminal_shown = self.live.surface_ready()
+        let terminal_shown = self.surface_ready_for_owner()
             && groups.iter().any(|slot| {
                 primary.is_none_or(|group| group == slot.id)
                     && self.group_shown(slot.id, cx) == Shown::Terminal

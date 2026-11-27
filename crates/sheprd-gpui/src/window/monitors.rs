@@ -91,7 +91,7 @@ impl SheprdWindow {
             crate::core_terminals::Host::Remote(scope) => self
                 .endpoints
                 .iter()
-                .find(|endpoint| crate::browser::scope(endpoint) == *scope)
+                .find(|endpoint| crate::browser::scope_matches(endpoint, scope))
                 .and_then(|endpoint| crate::usage::Host::of(&endpoint.connection.target)),
         }
     }

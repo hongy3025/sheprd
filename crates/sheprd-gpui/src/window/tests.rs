@@ -17,10 +17,46 @@ mod en_xa;
 mod en_xa_input;
 mod en_xa_notices;
 mod follow_focus;
+mod owner_focus;
+mod ownership_lifecycle;
 mod padding;
 mod report_issue;
 mod rtl;
 mod sound_volume;
+mod space_ownership;
+mod window_directory;
+mod window_rename;
+
+fn owned_fixture(window: &mut gpui::Window, cx: &mut gpui::Context<SheprdWindow>) -> SheprdWindow {
+    let mut view = fixture_window(window, cx);
+    crate::window_state::WindowState::observe(window, cx);
+    view.logical_window_id = cx
+        .try_global::<crate::window_state::WindowState>()
+        .and_then(|state| state.logical_id_for(window.window_handle().window_id()));
+    view
+}
+
+fn install_window_state(cx: &mut gpui::App) {
+    crate::window_state::WindowState::default().install(cx);
+    let bounds = gpui::Bounds::centered(None, gpui::size(gpui::px(1200.), gpui::px(780.)), cx);
+    crate::window_state::WindowState::placement(bounds, cx).unwrap();
+}
+
+fn close_auxiliary(cx: &mut gpui::TestAppContext) -> crate::window_ownership::LogicalWindowId {
+    cx.update(|cx| crate::window_state::WindowState::begin_explicit(cx).unwrap());
+    let window = cx.add_window(owned_fixture);
+    let runtime_id = window.window_id();
+    let logical_id = cx.update(|cx| {
+        cx.global::<crate::window_state::WindowState>()
+            .logical_id_for(runtime_id)
+            .unwrap()
+    });
+    cx.update(|cx| {
+        crate::window::ownership::close_window_record(logical_id, runtime_id, cx).unwrap()
+    });
+    cx.run_until_parked();
+    logical_id
+}
 
 fn main_windows(cx: &mut gpui::App) -> Vec<gpui::WindowHandle<SheprdWindow>> {
     cx.windows()

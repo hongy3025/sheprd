@@ -5,4 +5,5 @@ mod leak;
 mod locale;
 mod macros;
 mod messages;
+mod window_titles;
 mod zh_hans;

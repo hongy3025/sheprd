@@ -45,7 +45,7 @@ impl SheprdWindow {
             // Keep selection tools and screen readers on the existing visible
             // rows, built only while an assistive client is listening.
             .when(
-                window.is_a11y_active() && self.live.surface_ready(),
+                window.is_a11y_active() && self.surface_ready_for_owner(),
                 |terminal| {
                     let surface = self.live.surface.clone();
                     let selection = self.selection.clone();

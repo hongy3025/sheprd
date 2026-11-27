@@ -219,7 +219,7 @@ impl SheprdWindow {
             .live
             .surface
             .clone()
-            .filter(|_| self.live.surface_ready())
+            .filter(|_| self.surface_ready_for_owner())
         else {
             return;
         };
@@ -318,7 +318,7 @@ impl SheprdWindow {
 
     /// The focused pane as the live surface paints it.
     pub(super) fn focused_surface_pane(&self) -> Option<&PaneSurfacePane> {
-        if !self.live.surface_ready() {
+        if !self.surface_ready_for_owner() {
             return None;
         }
         let surface = self.live.surface.as_deref()?;

@@ -91,7 +91,11 @@ impl SheprdWindow {
             return true;
         }
         self.core_host().is_some_and(|index| {
-            let scope = crate::browser::scope(&self.endpoints[index]);
+            let scope = crate::browser::workspace_scope(
+                &self.endpoints[index],
+                sheprd_session::Keeper::App,
+            )
+            .unwrap_or_else(|_| crate::browser::host_scope(&self.endpoints[index]));
             mutes.kept(scope.as_str(), Scope::Workspace, super::WORKSPACE)
         })
     }
@@ -105,11 +109,15 @@ impl SheprdWindow {
             return mutes.kept(tab.scope.as_str(), Scope::Workspace, &tab.workspace_id);
         }
         // A Herdr 1 workspace: muted as its snapshot shows it.
-        let Some(index) = self
-            .endpoints
-            .iter()
-            .position(|endpoint| crate::browser::scope(endpoint) == tab.scope)
-        else {
+        let Some(keeper) = tab.scope.keeper() else {
+            return false;
+        };
+        if keeper != sheprd_session::Keeper::Herdr1 {
+            return false;
+        }
+        let Some(index) = self.endpoints.iter().position(|endpoint| {
+            crate::browser::workspace_scope(endpoint, keeper).is_ok_and(|scope| scope == tab.scope)
+        }) else {
             return false;
         };
         let live = if index == self.selected_endpoint {
@@ -178,11 +186,10 @@ impl SheprdWindow {
         workspace: &str,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(index) = self
-            .endpoints
-            .iter()
-            .position(|endpoint| crate::browser::scope(endpoint) == *scope)
-        else {
+        let Some(index) = self.endpoints.iter().position(|endpoint| {
+            crate::browser::workspace_scope(endpoint, sheprd_session::Keeper::Herdr1)
+                .is_ok_and(|candidate| candidate == *scope)
+        }) else {
             return false;
         };
         let live = if index == self.selected_endpoint {

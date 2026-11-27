@@ -158,6 +158,7 @@ pub(crate) struct MenuState {
     /// A herdr-core tab's or pane's menu.
     pub(crate) core: Option<crate::core_terminals::menu::CoreMenu>,
     pub(crate) tab: Option<crate::tab_menu::TabMenu>,
+    pub(crate) window_dialog: Option<crate::window::rename::WindowDialog>,
     pub(crate) group: Option<crate::group_menu::GroupMenu>,
     pub(crate) host: Option<super::devices::HostMenu>,
     pub(crate) pane: Option<crate::pane_menu::PaneMenu>,
@@ -449,6 +450,7 @@ impl MenuState {
             version_notice: None,
             tab: None,
             core: None,
+            window_dialog: None,
             group: None,
             host: None,
             pane: None,
@@ -490,6 +492,7 @@ impl MenuState {
         self.opening_right_click = false;
         self.tab = None;
         self.core = None;
+        self.window_dialog = None;
         self.group = None;
         self.host = None;
         self.pane = None;

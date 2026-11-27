@@ -14,7 +14,7 @@ use super::{
     cell::RowState,
     glyph_width, label_text,
     layout::{self, Highlight, SidebarLook},
-    line_height, visible_workspace_entries,
+    line_height, visible_owned,
     wash::HostMark,
     workspaces::workspace_label,
 };
@@ -272,7 +272,7 @@ impl SheprdWindow {
                             crate::session_model::Sessions::front_of(keeper, session, kept_front)
                         })
                         .flatten();
-                    visible_workspace_entries(&session.workspaces, collapsed_repos)
+                    visible_owned(self, endpoint_index, &session.workspaces, collapsed_repos)
                         .into_iter()
                         .map(move |(index, indented, _)| {
                             let workspace = &session.workspaces[index];
