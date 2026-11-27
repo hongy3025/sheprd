@@ -46,6 +46,7 @@ fn the_page_lists_commands_in_order(cx: &mut TestAppContext) {
     let second = cx.debug_bounds("custom-command-1").unwrap();
     assert!(first.bottom() <= second.top());
     assert!(cx.debug_bounds("custom-commands-add").is_some());
+    assert!(cx.debug_bounds("custom-commands-detect-button").is_some());
     assert!(cx.debug_bounds("custom-commands-empty").is_none());
 }
 

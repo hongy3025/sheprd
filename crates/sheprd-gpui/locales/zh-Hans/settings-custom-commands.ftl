@@ -3,6 +3,7 @@ settings-custom-commands-lead = 从本地 Space 右键菜单直接启动外部�
 settings-custom-commands-add = 添加命令
 settings-custom-commands-add-description = 配置要在 Space 本地目录中启动的程序路径与可选参数。
 settings-custom-commands-add-button = 添加
+settings-custom-commands-detect-button = 智能检测
 settings-custom-commands-list = 命令列表
 settings-custom-commands-empty = 暂无自定义命令。
 settings-custom-commands-name = 名称

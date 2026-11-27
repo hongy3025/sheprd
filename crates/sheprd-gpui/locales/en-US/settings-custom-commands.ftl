@@ -3,6 +3,7 @@ settings-custom-commands-lead = External programs launched from a local Space's 
 settings-custom-commands-add = Add command
 settings-custom-commands-add-description = Define a local program and optional arguments to run in the Space's folder.
 settings-custom-commands-add-button = Add
+settings-custom-commands-detect-button = Auto-detect
 settings-custom-commands-list = Commands
 settings-custom-commands-empty = No custom commands yet.
 settings-custom-commands-name = Name

@@ -206,6 +206,8 @@ pub struct Config {
     pub contrast: Contrast,
     /// User-configured external commands shown in the Space context menu.
     pub custom_commands: Vec<CustomCommand>,
+    /// Whether common local apps have already been auto-seeded into `custom_commands`.
+    pub custom_commands_seeded: bool,
     pub daytona: DaytonaConfig,
     /// Per saved device, by catalog profile ID.
     pub(crate) devices: BTreeMap<String, DeviceSettings>,
@@ -443,6 +445,7 @@ impl Default for Config {
             container: ContainerConfig::default(),
             contrast: Contrast::default(),
             custom_commands: Vec::new(),
+            custom_commands_seeded: false,
             daytona: DaytonaConfig::default(),
             devices: BTreeMap::new(),
             edge_rail: false,
@@ -542,6 +545,7 @@ struct Settings {
     container: ContainerConfig,
     contrast: Contrast,
     custom_commands: Vec<CustomCommand>,
+    custom_commands_seeded: Option<bool>,
     daytona: DaytonaConfig,
     devices: BTreeMap<String, DeviceSettings>,
     edge_rail: Option<bool>,
@@ -866,6 +870,7 @@ impl Config {
         config.clipboard_toast = settings.clipboard_toast.resolve(base.clipboard_toast);
         config.bell = settings.bell;
         config.custom_commands = settings.custom_commands;
+        config.custom_commands_seeded = settings.custom_commands_seeded.unwrap_or(false);
         config.sound = settings.sound;
         config.updates = settings.updates;
         config.sidebar_layout = base.sidebar_layout.clone();

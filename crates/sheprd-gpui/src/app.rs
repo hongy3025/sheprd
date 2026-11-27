@@ -247,6 +247,43 @@ pub(crate) fn install_services(personal: bool, cx: &mut App) {
         // Nor do they follow the user's saved SSH host choices.
         let ssh = cx.global::<InitialAppearance>().config.ssh.clone();
         crate::config::ssh_hosts::install(&ssh, cx);
+        if !cx
+            .global::<InitialAppearance>()
+            .config
+            .custom_commands_seeded
+        {
+            cx.spawn(async move |cx| {
+                let seeded = cx
+                    .background_executor()
+                    .spawn(async { Config::seed_custom_commands_if_needed() })
+                    .await;
+                match seeded {
+                    Ok(Some(commands)) => {
+                        let _ = cx.update(|cx| {
+                            if cx.has_global::<InitialAppearance>() {
+                                let config = &mut cx.global_mut::<InitialAppearance>().config;
+                                config.custom_commands = commands.clone();
+                                config.custom_commands_seeded = true;
+                            }
+                            for window in cx.windows() {
+                                if let Some(main) = window.downcast::<SheprdWindow>() {
+                                    let _ = main.update(cx, |view, _, cx| {
+                                        view.config.custom_commands = commands.clone();
+                                        view.config.custom_commands_seeded = true;
+                                        cx.notify();
+                                    });
+                                }
+                            }
+                        });
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        tracing::warn!(%error, "Failed to auto-seed custom commands");
+                    }
+                }
+            })
+            .detach();
+        }
     }
     let language = cx.global::<InitialAppearance>().config.language.clone();
     crate::i18n::install(&language, cx);

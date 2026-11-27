@@ -3,7 +3,10 @@
 // i18n: migrated
 use super::{SettingsWindow, ui};
 use crate::{
-    config::{Config, CustomCommand, corners},
+    config::{
+        Config, CustomCommand, corners,
+        custom_commands::{detect_common_commands, merge_detected_commands},
+    },
     i18n::fl,
     notifications::safe_text,
     search_input::SearchInput,
@@ -122,11 +125,29 @@ impl SettingsWindow {
 
     fn persist_custom_commands(&mut self, commands: Vec<CustomCommand>, cx: &mut Context<Self>) {
         self.config.custom_commands = commands.clone();
+        self.config.custom_commands_seeded = true;
         #[cfg(not(test))]
         self.save_native(move || Config::set_custom_commands(&commands), cx);
         #[cfg(test)]
         let _ = Config::set_custom_commands as fn(&[CustomCommand]) -> crate::Result<()>;
         cx.notify();
+    }
+
+    fn detect_and_add_custom_commands(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let detected = cx
+                .background_executor()
+                .spawn(async { detect_common_commands() })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let (merged, changed) =
+                    merge_detected_commands(&this.config.custom_commands, detected);
+                if changed {
+                    this.persist_custom_commands(merged, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     pub(in crate::settings_window) fn render_custom_commands(&self, cx: &mut Context<Self>) -> Div {
@@ -141,17 +162,35 @@ impl SettingsWindow {
         )
         .description(fl!("settings-custom-commands-add-description"))
         .control(
-            ui::button(
-                theme,
-                "custom-commands-add-button",
-                fl!("settings-custom-commands-add-button"),
-                editing.is_none(),
-            )
-            .when(editing.is_none(), |button| {
-                button.on_click(cx.listener(|this, _, window, cx| {
-                    this.edit_custom_command(None, window, cx);
-                }))
-            }),
+            div()
+                .flex()
+                .gap(px(6.))
+                .child(
+                    ui::button(
+                        theme,
+                        "custom-commands-detect-button",
+                        fl!("settings-custom-commands-detect-button"),
+                        editing.is_none(),
+                    )
+                    .when(editing.is_none(), |button| {
+                        button.on_click(cx.listener(|this, _, _, cx| {
+                            this.detect_and_add_custom_commands(cx);
+                        }))
+                    }),
+                )
+                .child(
+                    ui::button(
+                        theme,
+                        "custom-commands-add-button",
+                        fl!("settings-custom-commands-add-button"),
+                        editing.is_none(),
+                    )
+                    .when(editing.is_none(), |button| {
+                        button.on_click(cx.listener(|this, _, window, cx| {
+                            this.edit_custom_command(None, window, cx);
+                        }))
+                    }),
+                ),
         );
         let new_form = editing
             .filter(|editing| editing.index.is_none())
