@@ -46,19 +46,8 @@ impl SheprdWindow {
         let catalog_development = cx
             .try_global::<crate::window_state::WindowState>()
             .and_then(crate::window_state::WindowState::catalog_development);
-        let endpoint_target = match (&target, catalog_development, restore_route.as_ref()) {
-            (
-                _,
-                Some(_),
-                Some(crate::window_ownership::SessionRoute::HerdrLocal { client_socket }),
-            )
-            | (
-                _,
-                Some(_),
-                Some(crate::window_ownership::SessionRoute::CoreLocal { client_socket }),
-            ) => ConnectTarget::Socket(client_socket.into()),
-            _ => target.clone(),
-        };
+        let endpoint_target =
+            resolve_endpoint_target(&target, catalog_development, restore_route.as_ref());
         let space_ownership_revision = cx
             .try_global::<crate::window_state::WindowState>()
             .map_or(0, crate::window_state::WindowState::space_revision);
@@ -434,5 +423,57 @@ impl SheprdWindow {
         this.load_shared_settings(cx);
         this.watch_gui_config(cx);
         this
+    }
+}
+
+fn resolve_endpoint_target(
+    target: &ConnectTarget,
+    catalog_development: Option<bool>,
+    restore_route: Option<&crate::window_ownership::SessionRoute>,
+) -> ConnectTarget {
+    match (target, catalog_development, restore_route) {
+        (
+            _,
+            Some(_),
+            Some(crate::window_ownership::SessionRoute::HerdrLocal { client_socket }),
+        )
+        | (
+            _,
+            Some(_),
+            Some(crate::window_ownership::SessionRoute::CoreLocal { client_socket }),
+        ) => {
+            if target.socket_path().ok().as_deref() == Some(std::path::Path::new(client_socket)) {
+                target.clone()
+            } else {
+                ConnectTarget::Socket(client_socket.into())
+            }
+        }
+        _ => target.clone(),
+    }
+}
+
+#[cfg(test)]
+mod construct_tests {
+    use super::resolve_endpoint_target;
+    use crate::window_ownership::SessionRoute;
+    use sheprd_client::ConnectTarget;
+
+    #[::core::prelude::v1::test]
+    fn matching_local_restore_route_preserves_auto_start_target() {
+        let local_socket = ConnectTarget::Local.socket_path().unwrap();
+        let route = SessionRoute::HerdrLocal {
+            client_socket: local_socket.to_string_lossy().into_owned(),
+        };
+        assert_eq!(
+            resolve_endpoint_target(&ConnectTarget::Local, Some(false), Some(&route)),
+            ConnectTarget::Local
+        );
+        let foreign = SessionRoute::HerdrLocal {
+            client_socket: "/stored-session.sock".into(),
+        };
+        assert_eq!(
+            resolve_endpoint_target(&ConnectTarget::Local, Some(false), Some(&foreign)),
+            ConnectTarget::Socket("/stored-session.sock".into())
+        );
     }
 }

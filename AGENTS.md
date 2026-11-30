@@ -14,7 +14,7 @@ Engineering guidance for agents working in this repository. Read this alongside
   sibling Herdr checkouts are read-only references. Propose an upstream PR only
   when genuinely justified, never make incidental upstream edits for this client.
 - On Windows, when the user asks to build a release version (发布版 / portable),
-  default to running `build-release.cmd` (pass `--build` when binaries need to
+  default to running `build-portable.cmd` (pass `--build` when binaries need to
   be compiled) to build and output to `dist\sheprd-portable`.
 
 ## Architecture
