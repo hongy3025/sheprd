@@ -12,12 +12,14 @@
 //! rows. A linked worktree only moves among its own siblings: the group is
 //! decided by its repository, not by where it is dropped.
 
-use crate::i18n::fl;
+use crate::i18n::{Localize, fl};
 use crate::{
     SheprdWindow,
     reorder::{LIFT_DELAY, LIFT_DISTANCE, SETTLE_TIMEOUT, SLIDE, Slide, slot_for},
+    window::main_window::MainWindow,
+    window_ownership::LogicalWindowId,
 };
-use gpui::{Context, Pixels, Point, Task};
+use gpui::{App, Bounds, Context, Pixels, Point, Task, WindowId};
 use sheprd_client::workspaces::{WorkspaceMoveBlockParams, WorkspaceMoveParams, WorkspaceReorder};
 use sheprd_session::{Keeper, Workspace};
 use std::{cell::RefCell, collections::HashMap, time::Instant};
@@ -36,6 +38,9 @@ pub(crate) struct WorkspaceDrag {
     pub(super) lifted: bool,
     /// The gap under the pointer, `None` over the carried unit's own place.
     pub(super) target: Option<Target>,
+    /// Another open Sheprd window under the pointer, when dragging a primary
+    /// Space group across windows.
+    pub(super) drop_window: Option<LogicalWindowId>,
     /// The order the list had when the drag was dropped with a move sent,
     /// kept so the preview lasts exactly until the daemon's answer.
     dropped: Option<Vec<String>>,
@@ -94,6 +99,46 @@ impl WorkspaceDrag {
                     .map(String::as_str)
                     .eq(workspaces.iter().map(|workspace| workspace.id.as_str()))
             })
+    }
+}
+
+/// Preview of a primary Space group being dragged from another window over
+/// `target_window`, so the destination sidebar can show the incoming Space
+/// before drop.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CrossWindowDropPreview {
+    pub(crate) target_window: Option<LogicalWindowId>,
+    pub(crate) endpoint_id: String,
+    pub(crate) label: String,
+    pub(crate) child_count: usize,
+}
+
+impl gpui::Global for CrossWindowDropPreview {}
+
+fn set_cross_window_drop_preview(
+    source_window: Option<LogicalWindowId>,
+    next: CrossWindowDropPreview,
+    cx: &mut App,
+) {
+    let prev = cx
+        .try_global::<CrossWindowDropPreview>()
+        .cloned()
+        .unwrap_or_default();
+    if prev == next {
+        return;
+    }
+    let old_target = prev.target_window;
+    let new_target = next.target_window;
+    cx.set_global(next);
+    for handle in MainWindow::all(cx) {
+        let _ = handle.update(cx, |window, _, cx| {
+            if let Some(id) = window.logical_window_id
+                && Some(id) != source_window
+                && (Some(id) == old_target || Some(id) == new_target)
+            {
+                cx.notify();
+            }
+        });
     }
 }
 
@@ -307,6 +352,7 @@ impl SheprdWindow {
             pointer: position,
             lifted: false,
             target: None,
+            drop_window: None,
             dropped: None,
             slides: RefCell::default(),
             _timer: lift,
@@ -325,13 +371,16 @@ impl SheprdWindow {
     }
 
     /// Follows the pointer. `target` resolves a lifted drag's gap from how far
-    /// the card has moved, against the geometry the sidebar last laid out. Returns whether the move belongs to
+    /// the card has moved, against the geometry the sidebar last laid out.
+    /// `drop_window` is another open Sheprd window under the pointer when it
+    /// has left the source window. Returns whether the move belongs to
     /// the drag, so the terminal and hover never see it.
     pub(super) fn move_workspace_drag(
         &mut self,
         position: Point<Pixels>,
         held: bool,
         target: impl FnOnce(Pixels) -> Option<Target>,
+        drop_window: Option<LogicalWindowId>,
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(drag) = self.workspace_drag.as_mut().filter(|d| d.dropped.is_none()) else {
@@ -341,6 +390,11 @@ impl SheprdWindow {
         if !held {
             let lifted = drag.lifted;
             self.workspace_drag = None;
+            set_cross_window_drop_preview(
+                self.logical_window_id,
+                CrossWindowDropPreview::default(),
+                cx,
+            );
             cx.notify();
             return lifted;
         }
@@ -349,24 +403,73 @@ impl SheprdWindow {
         if !drag.lifted && f32::from(moved.x.abs().max(moved.y.abs())) > LIFT_DISTANCE {
             self.lift_workspace(cx);
         }
+        let Some(drag) = self.workspace_drag.as_ref().filter(|drag| drag.lifted) else {
+            return false;
+        };
+        let group = drop_window
+            .filter(|dest| Some(*dest) != self.logical_window_id)
+            .and_then(|dest| {
+                crate::menu::space_group_for(self, drag.keeper, &drag.workspace)
+                    .map(|group| (dest, group))
+            });
+        let cross_window = group.as_ref().map(|(dest, _)| *dest);
+        let preview = if let Some((dest, group)) = group {
+            let endpoint_id = self.endpoints[self.selected_endpoint].id.clone();
+            let label = self
+                .sessions(self.selected_endpoint)
+                .each()
+                .find_map(|session| session.workspace(&drag.workspace))
+                .map_or_else(
+                    || drag.workspace.clone(),
+                    |workspace| super::workspaces::workspace_label(workspace, false).to_owned(),
+                );
+            CrossWindowDropPreview {
+                target_window: Some(dest),
+                endpoint_id,
+                label,
+                child_count: group.children().len(),
+            }
+        } else {
+            CrossWindowDropPreview::default()
+        };
         let Some(drag) = self.workspace_drag.as_mut().filter(|drag| drag.lifted) else {
             return false;
         };
-        drag.target = target(drag.offset());
+        drag.drop_window = cross_window;
+        drag.target = if cross_window.is_some() {
+            None
+        } else {
+            target(drag.offset())
+        };
+        set_cross_window_drop_preview(self.logical_window_id, preview, cx);
         cx.notify();
         true
     }
 
-    /// Ends the drag on release, sending its move if it was lifted over a gap.
+    /// Ends the drag on release, sending its move if it was lifted over a gap
+    /// or transferring the Space group when dropped onto another open window.
     /// Returns whether it had lifted, in which case the release is not a click.
     pub(super) fn release_workspace_drag(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(mut drag) = self.workspace_drag.take() else {
             return false;
         };
+        set_cross_window_drop_preview(
+            self.logical_window_id,
+            CrossWindowDropPreview::default(),
+            cx,
+        );
         if !drag.floating() {
             return false;
         }
         cx.notify();
+        if let Some(destination) = drag.drop_window {
+            if let Some(group) = crate::menu::space_group_for(self, drag.keeper, &drag.workspace)
+                && let Err(error) = self.move_space_group(&group, destination, cx)
+            {
+                self.show_flash(crate::window::Flash::warning(error.localize()), cx);
+            }
+            return true;
+        }
         let Some(target) = &drag.target else {
             return true;
         };
@@ -502,9 +605,49 @@ impl SheprdWindow {
             return false;
         }
         self.workspace_drag = None;
+        set_cross_window_drop_preview(
+            self.logical_window_id,
+            CrossWindowDropPreview::default(),
+            cx,
+        );
         cx.notify();
         true
     }
+}
+
+pub(crate) fn find_drop_window_at(
+    source_runtime_id: WindowId,
+    screen_pos: Point<Pixels>,
+    candidates: impl IntoIterator<Item = (WindowId, Option<LogicalWindowId>, Bounds<Pixels>)>,
+) -> Option<LogicalWindowId> {
+    candidates.into_iter().find_map(|(runtime_id, logical_id, bounds)| {
+        (runtime_id != source_runtime_id && bounds.contains(&screen_pos))
+            .then_some(logical_id)
+            .flatten()
+    })
+}
+
+pub(super) fn drop_window_for_drag(
+    source_runtime_id: WindowId,
+    source_bounds: Bounds<Pixels>,
+    screen_pos: Point<Pixels>,
+    cx: &mut App,
+) -> Option<LogicalWindowId> {
+    if source_bounds.contains(&screen_pos) {
+        return None;
+    }
+    let candidates: Vec<_> = MainWindow::all(cx)
+        .into_iter()
+        .filter(|handle| handle.window_id() != source_runtime_id)
+        .filter_map(|handle| {
+            handle
+                .update(cx, |view, target_window, _| {
+                    (handle.window_id(), view.logical_window_id, target_window.bounds())
+                })
+                .ok()
+        })
+        .collect();
+    find_drop_window_at(source_runtime_id, screen_pos, candidates)
 }
 
 /// The move that dropping `workspace` before `target` (after it with

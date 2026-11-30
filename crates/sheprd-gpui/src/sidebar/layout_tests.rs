@@ -37,6 +37,8 @@ mod configured_rows;
 #[cfg(test)]
 mod core_agents;
 #[cfg(test)]
+mod cross_window_drag;
+#[cfg(test)]
 mod device_footer;
 #[cfg(test)]
 mod device_footer_setting;

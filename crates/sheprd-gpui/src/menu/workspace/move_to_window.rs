@@ -9,7 +9,7 @@ use crate::{
 use gpui::{prelude::*, *};
 use sheprd_session::Keeper;
 
-pub(super) fn group_for(
+pub(crate) fn group_for(
     window: &SheprdWindow,
     keeper: Keeper,
     workspace_id: &str,

@@ -37,6 +37,7 @@ mod teleport;
 mod version_mismatch;
 mod whats_new;
 mod workspace;
+pub(crate) use workspace::space_group_for;
 mod workspace_close;
 mod worktree_note;
 mod worktree_open;

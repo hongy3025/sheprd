@@ -16,6 +16,7 @@ mod reuse;
 mod sandbox_images;
 mod scripts;
 
+pub(crate) use move_to_window::group_for as space_group_for;
 pub(super) use kept_worktrees::Ask;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub(crate) use kept_worktrees::Landing as KeptLanding;
