@@ -40,6 +40,7 @@ struct Editing {
     name: Entity<SearchInput>,
     path: Entity<SearchInput>,
     arguments: Entity<SearchInput>,
+    terminal: bool,
     _watchers: [Subscription; 2],
 }
 
@@ -89,6 +90,7 @@ impl SettingsWindow {
             name,
             path,
             arguments,
+            terminal: cmd.terminal,
             _watchers: watchers,
         });
         window.focus(&focus, cx);
@@ -103,6 +105,7 @@ impl SettingsWindow {
             name: editing.name.read(cx).text().trim().to_owned(),
             path: editing.path.read(cx).text().trim().to_owned(),
             arguments: editing.arguments.read(cx).text().trim().to_owned(),
+            terminal: editing.terminal,
         };
         if !cmd.is_valid() {
             return;
@@ -373,6 +376,47 @@ impl SettingsWindow {
                     .text_size(px(11.))
                     .text_color(rgb(theme.subtext()))
                     .child(fl!("settings-custom-commands-placeholders")),
+            )
+            .child(
+                div()
+                    .id("custom-command-terminal")
+                    .debug_selector(|| "custom-command-terminal".into())
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .py(px(4.))
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(editing) = &mut this.custom_commands.editing {
+                            editing.terminal = !editing.terminal;
+                            cx.notify();
+                        }
+                    }))
+                    .child(
+                        div()
+                            .size(px(14.))
+                            .rounded(px(3.))
+                            .border_1()
+                            .border_color(rgb(if editing.terminal {
+                                theme.primary()
+                            } else {
+                                theme.active
+                            }))
+                            .when(editing.terminal, |box_div| {
+                                box_div.bg(rgb(theme.primary())).flex().items_center().justify_center().child(
+                                    svg()
+                                        .path("icons/check.svg")
+                                        .size(px(10.))
+                                        .text_color(rgb(theme.text_on(theme.primary()))),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(rgb(theme.foreground))
+                            .child(fl!("settings-custom-commands-terminal")),
+                    ),
             )
             .child(
                 div()

@@ -113,13 +113,27 @@ const ROW_GAP: f32 = 8.;
 /// A row's leading icon, centred in the shared slot. An action without an
 /// icon keeps the empty slot so its label still lines up.
 fn leading_icon(action: WorkspaceMenuAction, label: Label, color: Rgba) -> Div {
+    leading_icon_for(action, label, false, color)
+}
+
+fn leading_icon_for(
+    action: WorkspaceMenuAction,
+    label: Label,
+    is_terminal_custom: bool,
+    color: Rgba,
+) -> Div {
+    let icon = if is_terminal_custom {
+        Some("icons/terminal.svg")
+    } else {
+        action.icon()
+    };
     div()
         .size(px(ICON_SLOT))
         .flex_none()
         .flex()
         .items_center()
         .justify_center()
-        .when_some(action.icon(), |slot, icon| {
+        .when_some(icon, |slot, icon| {
             slot.child(
                 svg()
                     .path(icon)
@@ -475,6 +489,12 @@ impl SheprdWindow {
     ) -> Stateful<Div> {
         let theme = &self.theme;
         let selected = Some(action) == self.menu.workspace_selected;
+        let is_terminal_custom = matches!(action, WorkspaceMenuAction::CustomCommand(index)
+            if self
+                .config
+                .custom_commands
+                .get(index)
+                .is_some_and(crate::config::CustomCommand::is_terminal));
         let (id, selector, spoken, text): (ElementId, String, String, String) = match action {
             WorkspaceMenuAction::CustomCommand(index) => {
                 let name = self
@@ -514,9 +534,10 @@ impl SheprdWindow {
             .rounded(px(crate::config::corners::CONTROL))
             .when(selected, |row| row.bg(rgb(theme.active)))
             .on_hover(Self::workspace_hover(action, cx))
-            .child(leading_icon(
+            .child(leading_icon_for(
                 action,
                 label,
+                is_terminal_custom,
                 rgb(if selected {
                     theme.foreground
                 } else {
@@ -530,6 +551,65 @@ impl SheprdWindow {
                     .truncate()
                     .debug_selector(move || label_selector.clone())
                     .child(text),
+            )
+            .when_some(
+                match action {
+                    WorkspaceMenuAction::CustomCommand(index) if is_terminal_custom => {
+                        let name = self
+                            .config
+                            .custom_commands
+                            .get(index)
+                            .map(|cmd| cmd.name.clone())
+                            .unwrap_or_default();
+                        Some((index, name))
+                    }
+                    _ => None,
+                },
+                |row, (index, name)| {
+                    let color = rgb(if selected {
+                        theme.foreground
+                    } else {
+                        theme.muted
+                    });
+                    row.child(
+                        div()
+                            .id(("workspace-menu-custom-command-external", index))
+                            .debug_selector(move || {
+                                format!("workspace-menu-custom-command-external-{index}")
+                            })
+                            .role(Role::Button)
+                            .aria_label(fl!(
+                                "worktree-popover-custom-command-external",
+                                name = name
+                            ))
+                            .size(px(ICON_SLOT))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(crate::config::corners::CONTROL))
+                            .hover(|el| el.bg(rgb(theme.surface)))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation();
+                            })
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.run_custom_command(
+                                    index,
+                                    super::custom_commands::CustomCommandLaunch::ExternalTerminal,
+                                    window,
+                                    cx,
+                                );
+                            }))
+                            .child(
+                                svg()
+                                    .path("icons/external.svg")
+                                    .size(px(ICON_SIZE))
+                                    .flex_none()
+                                    .text_color(color),
+                            ),
+                    )
+                },
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();

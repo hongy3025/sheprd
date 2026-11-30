@@ -13,6 +13,7 @@ settings-custom-commands-path-placeholder = wt.exe
 settings-custom-commands-arguments = Arguments
 settings-custom-commands-arguments-placeholder = -d "$PATH"
 settings-custom-commands-placeholders = Placeholders: $PATH (workspace folder), $BRANCH (current branch), $NAME (Space name).
+settings-custom-commands-terminal = Terminal command (CLI) — runs in a new Space tab by default
 settings-custom-commands-up = Up
 settings-custom-commands-down = Down
 settings-custom-commands-edit = Edit

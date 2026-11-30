@@ -985,7 +985,12 @@ impl SheprdWindow {
                 self.open_move_to_window(window, cx);
             }
             WorkspaceMenuAction::Script(kind) => self.run_workspace_script(kind, window, cx),
-            WorkspaceMenuAction::CustomCommand(index) => self.run_custom_command(index, window, cx),
+            WorkspaceMenuAction::CustomCommand(index) => self.run_custom_command(
+                index,
+                custom_commands::CustomCommandLaunch::Default,
+                window,
+                cx,
+            ),
             #[cfg(feature = "cloud")]
             WorkspaceMenuAction::SandboxImages => self.build_workspace_sandbox_images(window, cx),
             WorkspaceMenuAction::Orchestrator => {

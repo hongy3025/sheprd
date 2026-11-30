@@ -12,13 +12,57 @@ pub struct CustomCommand {
     pub name: String,
     pub path: String,
     pub arguments: String,
+    /// Whether this command is a terminal/CLI program (non-GUI). When true,
+    /// Sheprd runs it in a new Space terminal tab by default and also offers
+    /// launching it in an external terminal window.
+    pub terminal: bool,
 }
 
 impl CustomCommand {
     pub(crate) fn is_valid(&self) -> bool {
         !self.name.trim().is_empty() && !self.path.trim().is_empty()
     }
+
+    /// Returns whether this command is a CLI/TUI program rather than a GUI app.
+    pub(crate) fn is_terminal(&self) -> bool {
+        if self.terminal {
+            return true;
+        }
+        let stem = Path::new(self.path.trim())
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("");
+        KNOWN_CLI_STEMS
+            .iter()
+            .any(|known| stem.eq_ignore_ascii_case(known))
+    }
 }
+
+const KNOWN_CLI_STEMS: &[&str] = &[
+    "lazygit",
+    "gitui",
+    "tig",
+    "nvim",
+    "vim",
+    "vi",
+    "nano",
+    "yazi",
+    "ranger",
+    "lf",
+    "btop",
+    "htop",
+    "top",
+    "k9s",
+    "lazydocker",
+    "pwsh",
+    "powershell",
+    "cmd",
+    "bash",
+    "zsh",
+    "sh",
+    "fish",
+    "nu",
+];
 
 /// Replaces `[[custom_commands]]` in `text`, preserving unrelated keys and comments,
 /// and marks `custom_commands_seeded = true` so user deletions are never overwritten.
@@ -37,6 +81,9 @@ pub(crate) fn edit_custom_commands_toml(text: &str, commands: &[CustomCommand]) 
                     "arguments",
                     Item::Value(Value::from(cmd.arguments.as_str())),
                 );
+            }
+            if cmd.terminal {
+                table.insert("terminal", Item::Value(Value::from(true)));
             }
             array.push(table);
         }
@@ -144,6 +191,12 @@ fn platform_fallback_paths() -> Vec<PathBuf> {
         } else {
             candidates.push(PathBuf::from(r"C:\Windows\explorer.exe"));
         }
+        if let Some(profile) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
+            candidates.push(profile.join(r"scoop\shims\lazygit.exe"));
+        }
+        if let Some(program_data) = std::env::var_os("ProgramData").map(PathBuf::from) {
+            candidates.push(program_data.join(r"chocolatey\bin\lazygit.exe"));
+        }
         candidates
     }
     #[cfg(target_os = "macos")]
@@ -152,6 +205,8 @@ fn platform_fallback_paths() -> Vec<PathBuf> {
             PathBuf::from("/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code"),
             PathBuf::from("/Applications/Zed.app/Contents/MacOS/cli"),
             PathBuf::from("/usr/bin/open"),
+            PathBuf::from("/opt/homebrew/bin/lazygit"),
+            PathBuf::from("/usr/local/bin/lazygit"),
         ]
     }
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -160,6 +215,8 @@ fn platform_fallback_paths() -> Vec<PathBuf> {
             PathBuf::from("/usr/bin/code"),
             PathBuf::from("/usr/local/bin/zed"),
             PathBuf::from("/usr/bin/xdg-open"),
+            PathBuf::from("/usr/bin/lazygit"),
+            PathBuf::from("/usr/local/bin/lazygit"),
         ]
     }
 }
@@ -173,6 +230,7 @@ pub(crate) fn detect_common_commands_in(
         bins: &'a [&'a str],
         fallback_suffixes: &'a [&'a str],
         arguments: &'a str,
+        terminal: bool,
     }
 
     let specs: &[Spec<'_>] = &[
@@ -189,6 +247,7 @@ pub(crate) fn detect_common_commands_in(
                 &["code"]
             },
             arguments: "\"$PATH\"",
+            terminal: false,
         },
         Spec {
             name: "Zed",
@@ -203,6 +262,7 @@ pub(crate) fn detect_common_commands_in(
                 &["zed", "cli"]
             },
             arguments: "\"$PATH\"",
+            terminal: false,
         },
         #[cfg(windows)]
         Spec {
@@ -210,6 +270,7 @@ pub(crate) fn detect_common_commands_in(
             bins: &["wt.exe", "wt"],
             fallback_suffixes: &["wt.exe"],
             arguments: "-d \"$PATH\"",
+            terminal: false,
         },
         #[cfg(windows)]
         Spec {
@@ -217,6 +278,7 @@ pub(crate) fn detect_common_commands_in(
             bins: &["explorer.exe"],
             fallback_suffixes: &["explorer.exe"],
             arguments: "\"$PATH\"",
+            terminal: false,
         },
         #[cfg(target_os = "macos")]
         Spec {
@@ -224,6 +286,7 @@ pub(crate) fn detect_common_commands_in(
             bins: &["open"],
             fallback_suffixes: &["open"],
             arguments: "\"$PATH\"",
+            terminal: false,
         },
         #[cfg(all(unix, not(target_os = "macos")))]
         Spec {
@@ -231,6 +294,22 @@ pub(crate) fn detect_common_commands_in(
             bins: &["xdg-open"],
             fallback_suffixes: &["xdg-open"],
             arguments: "\"$PATH\"",
+            terminal: false,
+        },
+        Spec {
+            name: "Lazygit",
+            bins: if cfg!(windows) {
+                &["lazygit.exe", "lazygit.cmd", "lazygit"]
+            } else {
+                &["lazygit"]
+            },
+            fallback_suffixes: if cfg!(windows) {
+                &["lazygit.exe"]
+            } else {
+                &["lazygit"]
+            },
+            arguments: "",
+            terminal: true,
         },
     ];
 
@@ -241,6 +320,7 @@ pub(crate) fn detect_common_commands_in(
                 name: spec.name.into(),
                 path: path.to_string_lossy().into_owned(),
                 arguments: spec.arguments.into(),
+                terminal: spec.terminal,
             });
         }
     }
@@ -363,11 +443,13 @@ path = "code"
                     name: "Windows Terminal".into(),
                     path: "wt.exe".into(),
                     arguments: "-d \"$PATH\"".into(),
+                    terminal: false,
                 },
                 CustomCommand {
                     name: "VS Code".into(),
                     path: "code".into(),
                     arguments: String::new(),
+                    terminal: false,
                 },
             ]
         );
@@ -381,11 +463,19 @@ path = "code"
                 name: "Terminal".into(),
                 path: "wt.exe".into(),
                 arguments: "-d .".into(),
+                terminal: false,
             },
             CustomCommand {
                 name: "Code".into(),
                 path: "code".into(),
                 arguments: "$PATH".into(),
+                terminal: false,
+            },
+            CustomCommand {
+                name: "Lazygit".into(),
+                path: "lazygit".into(),
+                arguments: String::new(),
+                terminal: true,
             },
         ];
         let edited = edit_custom_commands_toml(initial, &commands).unwrap();
@@ -427,11 +517,11 @@ path = "code"
     fn detect_common_commands_finds_executables_on_path() {
         let dir = tempfile::tempdir().unwrap();
         let names: &[&str] = if cfg!(windows) {
-            &["code.cmd", "zed.exe", "wt.exe", "explorer.exe"]
+            &["code.cmd", "zed.exe", "wt.exe", "explorer.exe", "lazygit.exe"]
         } else if cfg!(target_os = "macos") {
-            &["code", "zed", "open"]
+            &["code", "zed", "open", "lazygit"]
         } else {
-            &["code", "zed", "xdg-open"]
+            &["code", "zed", "xdg-open", "lazygit"]
         };
         for name in names {
             std::fs::write(dir.path().join(name), "").unwrap();
@@ -441,16 +531,23 @@ path = "code"
         if cfg!(windows) {
             assert_eq!(
                 detected_names,
-                vec!["VS Code", "Zed", "Windows Terminal", "File Explorer"]
+                vec!["VS Code", "Zed", "Windows Terminal", "File Explorer", "Lazygit"]
             );
             assert_eq!(detected[2].arguments, "-d \"$PATH\"");
+            assert!(detected[4].terminal);
+            assert_eq!(detected[4].arguments, "");
         } else if cfg!(target_os = "macos") {
-            assert_eq!(detected_names, vec!["VS Code", "Zed", "Finder"]);
+            assert_eq!(detected_names, vec!["VS Code", "Zed", "Finder", "Lazygit"]);
+            assert!(detected[3].terminal);
+            assert_eq!(detected[3].arguments, "");
         } else {
-            assert_eq!(detected_names, vec!["VS Code", "Zed", "Files"]);
+            assert_eq!(detected_names, vec!["VS Code", "Zed", "Files", "Lazygit"]);
+            assert!(detected[3].terminal);
+            assert_eq!(detected[3].arguments, "");
         }
         assert_eq!(detected[0].arguments, "\"$PATH\"");
         assert_eq!(detected[1].arguments, "\"$PATH\"");
+        assert!(!detected[0].is_terminal());
         assert!(Path::new(&detected[0].path).is_absolute());
     }
 
@@ -460,17 +557,20 @@ path = "code"
             name: "My VS Code".into(),
             path: "code.cmd".into(),
             arguments: "--reuse-window \"$PATH\"".into(),
+            terminal: false,
         }];
         let detected = vec![
             CustomCommand {
                 name: "VS Code".into(),
                 path: "code.cmd".into(),
                 arguments: "\"$PATH\"".into(),
+                terminal: false,
             },
             CustomCommand {
                 name: "Zed".into(),
                 path: "zed.exe".into(),
                 arguments: "\"$PATH\"".into(),
+                terminal: false,
             },
         ];
         let (merged, changed) = merge_detected_commands(&existing, detected);

@@ -8,6 +8,7 @@ fn cmd(name: &str, path: &str, arguments: &str) -> CustomCommand {
         name: name.into(),
         path: path.into(),
         arguments: arguments.into(),
+        terminal: false,
     }
 }
 

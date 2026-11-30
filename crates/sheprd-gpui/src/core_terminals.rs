@@ -430,6 +430,13 @@ pub(crate) struct CoreTerminals {
 }
 
 impl CoreTerminals {
+    #[cfg(test)]
+    pub(crate) fn last_wanted(&self) -> Option<(&Purpose, &Spawn)> {
+        self.wanted
+            .back()
+            .map(|(purpose, _, spawn, _)| (purpose, spawn))
+    }
+
     /// Every view on screen: the tabs' panes and the stand-in shell.
     fn shown(&self) -> impl Iterator<Item = &Entity<CoreTerminalView>> {
         let fallback = match &self.fallback {

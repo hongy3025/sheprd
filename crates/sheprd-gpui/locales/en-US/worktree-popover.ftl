@@ -37,6 +37,7 @@ worktree-popover-run-setup-script = Run setup script
 worktree-popover-expand-group = Expand group
 worktree-popover-collapse-group = Collapse group
 worktree-popover-custom-command = Custom command
+worktree-popover-custom-command-external = Open { $name } in external terminal
 worktree-popover-custom-command-failed = Failed to run { $name }: { $error }
 worktree-popover-delete-worktree = Delete worktree checkout
 
