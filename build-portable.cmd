@@ -26,7 +26,7 @@ exit /b 1
 if "%OUT_DIR%"=="" set "OUT_DIR=%ROOT%\dist\sheprd-portable"
 
 set "REL_DIR=%ROOT%\target\release"
-set "HERDR_DIST_DIR=D:\AI\herdr\dist"
+set "HERDR_DIST_DIR=%ROOT%\..\herdr\dist"
 set "HERDR_ZIP=%HERDR_DIST_DIR%\herdr-dist.zip"
 set "HERDR_WIN_DIR=%HERDR_DIST_DIR%\windows"
 set "INSTALLED_CORE=%LOCALAPPDATA%\Programs\Herdr UI\herdr-core.exe"

@@ -419,6 +419,8 @@ fn hide_and_minimize_are_macos_only() {
         [
             "New Window",
             "Cycle Through Windows",
+            "Rename Window...",
+            "Delete Window...",
             "Close Window",
             "Logs"
         ]
@@ -433,3 +435,4 @@ mod en_xa;
 mod host_menus;
 mod pseudo_locales;
 mod slow_animations;
+mod window_directory;

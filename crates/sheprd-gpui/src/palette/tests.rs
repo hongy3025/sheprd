@@ -290,6 +290,19 @@ fn go_to_fixture() -> ClientShellSnapshot {
 }
 
 #[test]
+fn go_to_tab_and_pane_resolve_to_their_owning_workspace() {
+    let snapshot = go_to_fixture();
+    assert_eq!(
+        NavigationTarget::Tab("w1:t2").workspace_id(&snapshot),
+        Some("w1")
+    );
+    assert_eq!(
+        NavigationTarget::Pane("w1:p2").workspace_id(&snapshot),
+        Some("w1")
+    );
+}
+
+#[test]
 fn go_to_lists_every_pane_under_its_workspace() {
     let snapshot = go_to_fixture();
     let mut entries = Vec::new();

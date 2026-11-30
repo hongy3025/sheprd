@@ -19,7 +19,7 @@ impl SheprdWindow {
             let Some(index) = self
                 .endpoints
                 .iter()
-                .position(|endpoint| crate::browser::scope(endpoint) == found.scope)
+                .position(|endpoint| crate::browser::scope_matches(endpoint, &found.scope))
             else {
                 continue;
             };

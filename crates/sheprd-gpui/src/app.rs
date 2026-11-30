@@ -115,7 +115,10 @@ fn open_window_placed(
     cx: &mut App,
     #[cfg(feature = "integration-test")] fixture: bool,
 ) -> Result<WindowHandle<SheprdWindow>> {
-    let (bounds, display_id) = placement.unwrap_or_else(|| {
+    let (bounds, display_id) = if let Some(placement) = placement {
+        crate::window_state::WindowState::begin_explicit(cx)?;
+        placement
+    } else {
         // Cascade rather than stack windows exactly, so a new one is visible at once.
         let existing = cx
             .windows()
@@ -125,14 +128,57 @@ fn open_window_placed(
         let step = px(28. * existing.min(6) as f32);
         let mut bounds = Bounds::centered(None, size(px(1200.), px(780.)), cx);
         bounds.origin += point(step, step);
-        crate::window_state::WindowState::placement(bounds, cx)
-    });
-    cx.open_window(
+        crate::window_state::WindowState::placement(bounds, cx)?
+    };
+    open_window_at(
+        target,
+        updater,
+        (bounds, display_id),
+        cx,
+        #[cfg(feature = "integration-test")]
+        fixture,
+    )
+}
+
+pub(crate) fn open_record_window(
+    target: ConnectTarget,
+    record: crate::window_ownership::WindowRecord,
+    geometry: Option<crate::window_state::Geometry>,
+    cx: &mut App,
+) -> Result<WindowId> {
+    let default = Bounds::centered(None, size(px(1200.), px(780.)), cx);
+    let placement = crate::window_state::WindowState::open_record_placement(
+        record.id, &record, geometry, default, cx,
+    )?;
+    let window = open_window_at(
+        target,
+        updater::Updater::secondary(),
+        placement,
+        cx,
+        #[cfg(feature = "integration-test")]
+        false,
+    )?;
+    Ok(window.window_id())
+}
+
+fn open_window_at(
+    target: ConnectTarget,
+    updater: updater::Updater,
+    (bounds, display_id): Placement,
+    cx: &mut App,
+    #[cfg(feature = "integration-test")] fixture: bool,
+) -> Result<WindowHandle<SheprdWindow>> {
+    let pending_record = crate::window_state::WindowState::pending_record(cx);
+    let pending_id = pending_record.as_ref().map(|record| record.id);
+    let title = pending_record
+        .and_then(|record| record.custom_title)
+        .unwrap_or_else(|| WINDOW_TITLE.to_owned());
+    let opened = cx.open_window(
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             display_id,
             window_min_size: Some(size(px(640.), px(400.))),
-            titlebar: Some(titlebar::options(WINDOW_TITLE)),
+            titlebar: Some(titlebar::options(&title)),
             app_owns_titlebar_drag: cfg!(target_os = "macos"),
             app_id: Some(crate::constants::LINUX_APP_ID.into()),
             ..Default::default()
@@ -148,11 +194,29 @@ fn open_window_placed(
                     fixture,
                 );
                 view.updater = updater;
+                view.sync_window_title(window);
                 crate::window_state::WindowState::observe(window, cx);
+                if cx.has_global::<crate::window_state::WindowState>() {
+                    cx.global_mut::<crate::window_state::WindowState>()
+                        .set_live_title(window.window_handle().window_id(), view.title.clone());
+                }
                 view
             })
         },
-    )
+    );
+    if opened.is_err() {
+        if let (Some(id), true) = (
+            pending_id,
+            cx.has_global::<crate::window_state::WindowState>(),
+        ) {
+            cx.global_mut::<crate::window_state::WindowState>()
+                .cancel_pending_open(id);
+        }
+    }
+    if cx.has_global::<crate::window_state::WindowState>() {
+        menus::install(cx);
+    }
+    opened
 }
 
 /// What every run of the app sets up once its stores and first-frame
@@ -183,6 +247,43 @@ pub(crate) fn install_services(personal: bool, cx: &mut App) {
         // Nor do they follow the user's saved SSH host choices.
         let ssh = cx.global::<InitialAppearance>().config.ssh.clone();
         crate::config::ssh_hosts::install(&ssh, cx);
+        if !cx
+            .global::<InitialAppearance>()
+            .config
+            .custom_commands_seeded
+        {
+            cx.spawn(async move |cx| {
+                let seeded = cx
+                    .background_executor()
+                    .spawn(async { Config::seed_custom_commands_if_needed() })
+                    .await;
+                match seeded {
+                    Ok(Some(commands)) => {
+                        let _ = cx.update(|cx| {
+                            if cx.has_global::<InitialAppearance>() {
+                                let config = &mut cx.global_mut::<InitialAppearance>().config;
+                                config.custom_commands = commands.clone();
+                                config.custom_commands_seeded = true;
+                            }
+                            for window in cx.windows() {
+                                if let Some(main) = window.downcast::<SheprdWindow>() {
+                                    let _ = main.update(cx, |view, _, cx| {
+                                        view.config.custom_commands = commands.clone();
+                                        view.config.custom_commands_seeded = true;
+                                        cx.notify();
+                                    });
+                                }
+                            }
+                        });
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        tracing::warn!(%error, "Failed to auto-seed custom commands");
+                    }
+                }
+            })
+            .detach();
+        }
     }
     let language = cx.global::<InitialAppearance>().config.language.clone();
     crate::i18n::install(&language, cx);
@@ -207,8 +308,68 @@ pub(crate) fn install_services(personal: bool, cx: &mut App) {
         menus::install(cx);
         cx.refresh_windows();
     });
+    register_window_actions(cx);
     bind_keys(cx);
     menus::install(cx);
+}
+
+pub(crate) fn register_window_actions(cx: &mut App) {
+    cx.on_action(|action: &crate::actions::ActivateLogicalWindow, cx| {
+        let id = action.id;
+        cx.defer(move |cx| {
+            if let Err(error) = crate::window::ownership::activate_window_record(id, cx) {
+                tracing::warn!(%error, "Cannot activate logical window");
+            }
+        });
+    });
+    cx.on_action(|action: &crate::actions::RenameLogicalWindow, cx| {
+        let id = action.id;
+        cx.defer(move |cx| {
+            crate::window::rename::begin_rename_record(id, cx);
+        });
+    });
+    cx.on_action(|_: &crate::actions::RenameCurrentWindow, cx| {
+        cx.defer(|cx| {
+            if let Some(id) = active_logical_window_id(cx) {
+                crate::window::rename::begin_rename_record(id, cx);
+            }
+        });
+    });
+    cx.on_action(|_: &crate::actions::DeleteCurrentWindow, cx| {
+        cx.defer(|cx| {
+            if let Some(id) = active_logical_window_id(cx) {
+                crate::window::rename::begin_destroy_record(id, cx);
+            }
+        });
+    });
+    cx.on_action(|action: &crate::actions::ResetLogicalWindowTitle, cx| {
+        let id = action.id;
+        cx.defer(move |cx| {
+            if let Err(error) = crate::window::rename::reset_window_title(id, cx) {
+                tracing::warn!(%error, "Cannot reset logical window title");
+            }
+        });
+    });
+    cx.on_action(|action: &crate::actions::DestroyLogicalWindow, cx| {
+        let id = action.id;
+        cx.defer(move |cx| {
+            crate::window::rename::begin_destroy_record(id, cx);
+        });
+    });
+}
+
+fn active_logical_window_id(cx: &App) -> Option<crate::window_ownership::LogicalWindowId> {
+    let active_id = cx.active_window().map(|window| window.window_id());
+    cx.try_global::<crate::window_state::WindowState>().and_then(|state| {
+        active_id
+            .and_then(|id| state.logical_id_for(id))
+            .or_else(|| {
+                crate::window::main_window::MainWindow::all(cx)
+                    .into_iter()
+                    .next()
+                    .and_then(|win| state.logical_id_for(win.window_id()))
+            })
+    })
 }
 
 /// The app's one sound worker. Each window holds its own connection and the
@@ -476,14 +637,27 @@ pub(crate) fn run() -> std::process::ExitCode {
     crate::composition::application(appearance.dark.config.backdrop.translucent())
         .with_assets(icons::Icons)
         .run(move |cx| {
-            let window_count = stores.window_count();
+            let startup_records = stores.startup_records();
             stores.install(cx);
+            if cx.has_global::<crate::window_state::WindowState>() {
+                let development = match &target {
+                    ConnectTarget::Socket(_) => None,
+                    ConnectTarget::Session { development, .. } => Some(*development),
+                    _ => Some(false),
+                };
+                cx.global_mut::<crate::window_state::WindowState>()
+                    .set_catalog_development(development);
+            }
             if let Some(link) = pending_link {
                 crate::link::follow::defer(link, cx);
             }
             cx.set_global(appearance.select(light_appearance(cx)));
             install_services(mode == LaunchMode::Normal, cx);
-            cx.on_window_closed(move |cx, _| {
+            cx.on_window_closed(move |cx, window_id| {
+                if cx.has_global::<crate::window_state::WindowState>() {
+                    cx.global_mut::<crate::window_state::WindowState>()
+                        .closed(window_id);
+                }
                 if cx.windows().is_empty() {
                     #[cfg(feature = "integration-test")]
                     if performance_test {
@@ -515,7 +689,7 @@ pub(crate) fn run() -> std::process::ExitCode {
                         let _ = _window.update(cx, |view, _, _| {
                             view.use_sound(sound);
                         });
-                        for _ in 1..window_count {
+                        for _ in startup_records.iter().skip(1) {
                             open_additional_window(target.clone(), cx);
                         }
                     }

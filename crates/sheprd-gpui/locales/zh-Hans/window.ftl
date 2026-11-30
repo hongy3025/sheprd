@@ -6,3 +6,15 @@ window-announcement = Sheprd { $version }
 window-announcement-preview = Sheprd { $version } · 预览版
 window-dismiss = 关闭
 window-dismiss-announcement-failed = 关闭公告失败：{ $error }
+
+window-rename-title = 重命名窗口
+window-rename-description = 此名称将显示在原生窗口标题中。
+window-rename-name = 窗口名称
+window-rename-placeholder = 输入窗口名称
+window-rename-invalid = 请输入非空名称，长度不超过 { $max } 个 UTF-8 字节，且不含控制字符。
+window-rename-save = 保存
+window-destroy-title = 销毁窗口
+window-destroy-description = 销毁窗口 { $id }，并将其 { $spaces } 个 Space 移回主窗口？
+window-destroy-failed = 无法销毁此窗口。它可能已被移除。
+window-destroy-confirm = 销毁
+window-dialog-cancel = 取消

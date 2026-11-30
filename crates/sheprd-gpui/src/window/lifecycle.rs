@@ -78,7 +78,9 @@ impl SheprdWindow {
         // Herdr refuses the tab claim below from a connection whose surface is
         // inactive, as a newly selected endpoint's is until the poll queues
         // its activation. That activation sends the window's size itself.
-        if !self.endpoints[self.selected_endpoint].surface_requested() {
+        if !self.surface_owner_allowed()
+            || !self.endpoints[self.selected_endpoint].surface_requested()
+        {
             return;
         }
         // Another client (a CLI, or another window) can resize the tab the
@@ -188,16 +190,28 @@ impl SheprdWindow {
     /// `client.window_title.set` or Herdr's rendered `ui.window_title`.
     /// Otherwise macOS lists every window in the Window menu by title, and
     /// windows onto the same daemon are told apart by the space each shows.
-    pub(crate) fn sync_window_title(&mut self, window: &mut Window) {
+    pub(crate) fn sync_window_title(&mut self, window: &mut Window) -> bool {
+        if let Some(custom_title) = &self.custom_title {
+            let changed = self.title.as_str() != custom_title;
+            if changed {
+                window.set_window_title(custom_title);
+                self.title.clone_from(custom_title);
+            }
+            return changed;
+        }
         let front = self.browser_key().map(|(_, workspace)| workspace);
         let title = window_title(
             &self.live,
             &self.sessions(self.selected_endpoint),
             front.as_deref(),
+            self.herdr_workspace_in_front().is_some(),
         );
         if self.title != title {
             window.set_window_title(&title);
             self.title = title;
+            true
+        } else {
+            false
         }
     }
 
@@ -206,7 +220,8 @@ impl SheprdWindow {
         // until its surface is coherent, but not necessarily our size: focus
         // claims tab geometry, so waiting for that size can deadlock startup.
         // Do not flap focus on later frame gaps.
-        let focused = self.active
+        let focused = self.surface_owner_allowed()
+            && self.active
             && self.endpoints[self.selected_endpoint].surface_requested()
             && (self.sent_focus == Some(true)
                 || (self.pending_toast.is_none() && self.surface_activation_ready()));
@@ -246,8 +261,9 @@ fn window_title(
     live: &LiveState,
     sessions: &crate::session_model::Sessions,
     front: Option<&str>,
+    herdr_front: bool,
 ) -> String {
-    if let Some(title) = &live.window_title {
+    if herdr_front && let Some(title) = &live.window_title {
         return title.clone();
     }
     front

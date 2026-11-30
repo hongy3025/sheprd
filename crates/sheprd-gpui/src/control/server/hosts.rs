@@ -108,7 +108,7 @@ pub(super) struct Place {
 impl Place {
     pub(super) fn of(view: &SheprdWindow, caller: &Caller) -> Result<Self, Response> {
         let target = target(caller);
-        let (index, workspace) = target
+        let (index, workspace, _) = target
             .strictness()
             .iter()
             .find_map(|strict| view.control_target(&target, *strict))

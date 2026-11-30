@@ -1,7 +1,8 @@
-use super::agent_groups_text;
+use super::{agent_groups_text, describe_window_entry};
 
 mod agent_sidebar;
 mod traces;
+mod window_directory;
 
 #[test]
 fn agent_groups_mark_the_one_shown() {

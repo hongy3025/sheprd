@@ -129,6 +129,9 @@ impl SheprdWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.surface_ready_for_owner() {
+            return;
+        }
         let Some(snapshot) = self.live.snapshot.clone() else {
             return;
         };
@@ -254,7 +257,7 @@ impl SheprdWindow {
                 && self.live.snapshot.as_ref().is_some_and(|snapshot| {
                     snapshot.panes.iter().any(|pane| pane.pane_id == *pane_id)
                 })
-                && (!self.live.surface_ready()
+                && (!self.surface_ready_for_owner()
                     || self.live.surface.as_deref().is_some_and(|surface| {
                         surface.popup.is_none()
                             && surface.panes.iter().any(|pane| pane.pane_id == *pane_id)

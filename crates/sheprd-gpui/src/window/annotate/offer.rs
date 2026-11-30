@@ -11,7 +11,9 @@ pub(super) struct Offer {
 
 impl Offer {
     pub(super) fn current(&self, view: &SheprdWindow) -> bool {
-        self.epoch == view.selection_epoch && self.origin.current(view) && view.live.surface_ready()
+        self.epoch == view.selection_epoch
+            && self.origin.current(view)
+            && view.surface_ready_for_owner()
     }
 
     fn text_current(&self, view: &SheprdWindow) -> bool {
@@ -38,7 +40,7 @@ impl Offer {
 impl SheprdWindow {
     pub(crate) fn offer_terminal_annotation(&mut self, cx: &mut Context<Self>) {
         // Copying another passage must not replace a message already being written.
-        if self.terminal_notes.composer.is_some() || !self.live.surface_ready() {
+        if self.terminal_notes.composer.is_some() || !self.surface_ready_for_owner() {
             return;
         }
         let (Some(selection), Some(surface), Some(origin)) =

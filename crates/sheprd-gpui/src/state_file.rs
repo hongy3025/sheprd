@@ -29,14 +29,40 @@ pub(crate) fn read(path: &Path, limit: u64) -> crate::Result<Option<Vec<u8>>> {
 }
 
 pub(crate) fn write<T: Serialize + ?Sized>(path: &Path, value: &T) -> crate::Result<()> {
+    write_with_limit(path, value, None)
+}
+
+pub(crate) fn write_bounded<T: Serialize + ?Sized>(
+    path: &Path,
+    value: &T,
+    limit: u64,
+) -> crate::Result<()> {
+    write_with_limit(path, value, Some(limit))
+}
+
+fn write_with_limit<T: Serialize + ?Sized>(
+    path: &Path,
+    value: &T,
+    limit: Option<u64>,
+) -> crate::Result<()> {
     let parent = path.parent().ok_or(crate::Error::MissingStateRoot)?;
     fs::create_dir_all(parent)?;
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
     // Buffered: the serializer writes each escape and punctuation mark on its
     // own, which unbuffered is a system call apiece.
     let mut buffer = io::BufWriter::new(&mut file);
-    serde_json::to_writer(&mut buffer, value)?;
-    buffer.write_all(b"\n")?;
+    if let Some(limit) = limit {
+        let mut bounded = LimitedWriter {
+            inner: &mut buffer,
+            remaining: limit,
+        };
+        serde_json::to_writer(&mut bounded, value)?;
+        bounded.write_all(b"\n")?;
+        bounded.flush()?;
+    } else {
+        serde_json::to_writer(&mut buffer, value)?;
+        buffer.write_all(b"\n")?;
+    }
     buffer.flush()?;
     drop(buffer);
     // No fsync: on macOS it is F_FULLFSYNC, which can outlast GPUI's 100 ms
@@ -44,6 +70,29 @@ pub(crate) fn write<T: Serialize + ?Sized>(path: &Path, value: &T) -> crate::Res
     // torn by power loss is rejected on load in favor of the defaults.
     file.persist(path).map_err(|error| error.error)?;
     Ok(())
+}
+
+struct LimitedWriter<'a, W> {
+    inner: &'a mut W,
+    remaining: u64,
+}
+
+impl<W: Write> Write for LimitedWriter<'_, W> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() as u64 > self.remaining {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "state file exceeds configured size limit",
+            ));
+        }
+        let written = self.inner.write(bytes)?;
+        self.remaining -= written as u64;
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
 }
 
 /// Saves the most recent value handed to it. Values replaced before the
@@ -56,6 +105,14 @@ pub(crate) struct Writer<T> {
 
 impl<T: Serialize + Send + 'static> Writer<T> {
     pub(crate) fn start(name: &str, path: PathBuf) -> io::Result<Self> {
+        Self::start_with_limit(name, path, None)
+    }
+
+    pub(crate) fn start_bounded(name: &str, path: PathBuf, limit: u64) -> io::Result<Self> {
+        Self::start_with_limit(name, path, Some(limit))
+    }
+
+    fn start_with_limit(name: &str, path: PathBuf, limit: Option<u64>) -> io::Result<Self> {
         let pending = Arc::new(Mutex::new(None::<T>));
         let mailbox = pending.clone();
         let (wake, receiver) = mpsc::sync_channel(1);
@@ -63,10 +120,14 @@ impl<T: Serialize + Send + 'static> Writer<T> {
         let worker = thread::Builder::new().name(name.into()).spawn(move || {
             for () in receiver {
                 let snapshot = mailbox.lock().ok().and_then(|mut pending| pending.take());
-                if let Some(snapshot) = snapshot
-                    && let Err(error) = write(&path, &snapshot)
-                {
-                    tracing::warn!(%error, file = label, "Cannot save state");
+                if let Some(snapshot) = snapshot {
+                    let result = match limit {
+                        Some(limit) => write_bounded(&path, &snapshot, limit),
+                        None => write(&path, &snapshot),
+                    };
+                    if let Err(error) = result {
+                        tracing::warn!(%error, file = label, "Cannot save state");
+                    }
                 }
             }
         })?;

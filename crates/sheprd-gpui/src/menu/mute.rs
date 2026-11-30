@@ -28,7 +28,13 @@ impl SheprdWindow {
     pub(crate) fn muted_on_selected(&self, scope: Scope, id: &str, cx: &App) -> bool {
         // A workspace the app keeps for Herdr 2 has no snapshot to look in.
         if scope == Scope::Workspace && self.is_kept_workspace(id) {
-            let browser = crate::browser::scope(&self.endpoints[self.selected_endpoint]);
+            let browser = crate::browser::workspace_scope(
+                &self.endpoints[self.selected_endpoint],
+                sheprd_session::Keeper::App,
+            )
+            .unwrap_or_else(|_| {
+                crate::browser::host_scope(&self.endpoints[self.selected_endpoint])
+            });
             return Mutes::of(cx).is_some_and(|mutes| mutes.kept(browser.as_str(), scope, id));
         }
         let Some(snapshot) = self.live.snapshot.as_deref() else {
@@ -60,7 +66,13 @@ impl SheprdWindow {
             return false;
         }
         if scope == Scope::Workspace && self.is_kept_workspace(id) {
-            let browser = crate::browser::scope(&self.endpoints[self.selected_endpoint]);
+            let browser = crate::browser::workspace_scope(
+                &self.endpoints[self.selected_endpoint],
+                sheprd_session::Keeper::App,
+            )
+            .unwrap_or_else(|_| {
+                crate::browser::host_scope(&self.endpoints[self.selected_endpoint])
+            });
             let changed =
                 crate::core_terminals::mutes::set_kept(cx, browser.as_str(), scope, id, muted);
             if changed {

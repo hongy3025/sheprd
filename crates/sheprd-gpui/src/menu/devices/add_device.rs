@@ -877,19 +877,22 @@ impl SheprdWindow {
             return fail(self, fl!("add-device-unexpected-response"), cx);
         };
         let (workspace, pane) = (workspace.to_owned(), pane.to_owned());
-        let sent = local
+        let (boot, setup_command, local_id) = (
+            space.boot.clone(),
+            space.setup.command.clone(),
+            local.id.clone(),
+        );
+        self.claim_created_space(0, sheprd_session::Keeper::Herdr1, &workspace, cx);
+        let sent = self.endpoints[0]
             .connection
             .handle
             .as_ref()
             .ok_or(crate::Error::NotConnected)
             .and_then(|handle| {
                 Ok(handle.send_input(
-                    &space.boot,
+                    &boot,
                     &pane,
-                    [
-                        ClientPaneInputEvent::TextCommit(space.setup.command.clone()),
-                        enter(),
-                    ],
+                    [ClientPaneInputEvent::TextCommit(setup_command), enter()],
                 )?)
             });
         if let Err(error) = sent {
@@ -904,9 +907,8 @@ impl SheprdWindow {
         {
             space.setup.relay.keep(claim);
         }
-        let local = local.id.clone();
         self.dismiss_menu(window, cx);
-        self.navigate_endpoint(&local, NavigationTarget::Workspace(&workspace), cx);
+        self.navigate_endpoint(&local_id, NavigationTarget::Workspace(&workspace), cx);
     }
 }
 

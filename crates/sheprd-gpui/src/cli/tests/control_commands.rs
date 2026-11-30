@@ -5,6 +5,8 @@ use control::{
     WindowCommand,
 };
 
+mod window_ownership;
+
 fn parse(args: &[&str]) -> Result<Invocation, CliError> {
     LaunchOptions::parse(args.iter().copied()).map(|options| match options.mode {
         LaunchMode::Control(invocation) => invocation,

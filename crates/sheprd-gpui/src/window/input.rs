@@ -183,6 +183,9 @@ impl SheprdWindow {
     /// How far below its grid cell the input cursor is drawn, which an IME
     /// composition and its candidate window follow.
     pub(crate) fn ime_shift(&self) -> Pixels {
+        if !self.surface_ready_for_owner() {
+            return px(0.);
+        }
         let Some(cursor) = (self.live.surface.as_deref()).and_then(|s| s.frame.cursor.as_ref())
         else {
             return px(0.);
@@ -193,7 +196,7 @@ impl SheprdWindow {
 
     pub(crate) fn terminal_link_at(&self, position: Point<Pixels>) -> Option<String> {
         if self.menu.page.is_some()
-            || !self.live.surface_ready()
+            || !self.surface_ready_for_owner()
             || !self.bounds.contains(&position)
         {
             return None;

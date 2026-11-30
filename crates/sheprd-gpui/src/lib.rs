@@ -171,6 +171,7 @@ mod update_panel;
 mod upload_chips;
 mod usage;
 mod window;
+mod window_ownership;
 mod window_state;
 mod words;
 mod worktree;

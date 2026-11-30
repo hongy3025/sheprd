@@ -9,6 +9,7 @@ use std::sync::{
 mod activity_bar_windows;
 mod appearance_messages;
 mod config_watch;
+mod custom_commands;
 mod en_xa;
 mod gpu_settings;
 mod language_picker;

@@ -146,7 +146,7 @@ impl SheprdWindow {
 
     pub(crate) fn terminal_mouse_at(&self, position: Point<Pixels>) -> Option<WheelTarget> {
         if self.menu.page.is_some()
-            || !self.live.surface_ready()
+            || !self.surface_ready_for_owner()
             || !self.bounds.contains(&position)
         {
             return None;
@@ -382,7 +382,7 @@ impl SheprdWindow {
                 .snapshot
                 .as_ref()
                 .is_some_and(|snapshot| snapshot.boot_id == gesture.boot)
-            && (!self.live.surface_ready() || !self.surface_matches_options())
+            && (!self.surface_ready_for_owner() || !self.surface_matches_options())
     }
 
     pub(crate) fn terminal_mouse_hover(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
@@ -701,7 +701,7 @@ impl SheprdWindow {
     fn split_at(&self, position: Point<Pixels>) -> Option<&PaneSurfaceSplit> {
         if self.menu.page.is_some()
             || !self.input_ready()
-            || !self.live.surface_ready()
+            || !self.surface_ready_for_owner()
             || !self.bounds.contains(&position)
         {
             return None;
@@ -857,6 +857,7 @@ impl SheprdWindow {
     /// The drag ends once its tab or panes change: its path could then name a
     /// different border.
     pub(crate) fn flush_split(&mut self, cx: &mut Context<Self>) {
+        let surface_ready = self.surface_ready_for_owner();
         let Some(drag) = &mut self.split_drag else {
             return;
         };
@@ -886,12 +887,7 @@ impl SheprdWindow {
             return;
         }
         // A snapshot ahead of its surface is waited out, not taken as a change.
-        let Some(surface) = self
-            .live
-            .surface
-            .as_deref()
-            .filter(|_| self.live.surface_ready())
-        else {
+        let Some(surface) = self.live.surface.as_deref().filter(|_| surface_ready) else {
             return;
         };
         if snapshot.focused_tab_id.as_deref() != Some(drag.tab.as_str())

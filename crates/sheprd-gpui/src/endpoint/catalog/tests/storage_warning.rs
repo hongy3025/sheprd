@@ -22,10 +22,14 @@ fn loaded() -> Result<CatalogUpdate> {
 }
 
 fn catalog() -> Catalog {
-    Catalog::new(&ConnectTarget::Session {
-        name: "test".into(),
-        development: false,
-    })
+    Catalog::with_restore_route(
+        &ConnectTarget::Session {
+            name: "test".into(),
+            development: false,
+        },
+        None,
+        None,
+    )
 }
 
 #[test]

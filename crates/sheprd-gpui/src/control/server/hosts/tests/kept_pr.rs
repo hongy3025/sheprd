@@ -41,7 +41,7 @@ fn a_kept_workspaces_pull_request_is_found_from_its_terminal(cx: &mut TestAppCon
                 .open_kept_workspace(None, Path::new(FOLDER), location, window, cx)
                 .unwrap();
             let tab = view.core_terminals.tab_of(&terminal).unwrap();
-            let scope = crate::browser::scope(&view.endpoints[0]);
+            let scope = crate::browser::core_scope(&view.endpoints[0]);
             view.core_terminals.place_for_test(tab, scope, &id);
             let from_core = Caller {
                 terminal_id: Some("t1".into()),

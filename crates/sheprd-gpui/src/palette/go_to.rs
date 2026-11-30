@@ -3,9 +3,14 @@
 //! destination still exists.
 
 use super::{Action, Entry, Error, Source, frecency, projects};
-use crate::{NavigationTarget, Result, i18n::fl};
+use crate::{
+    NavigationTarget, Result,
+    i18n::fl,
+    window_ownership::{SessionRoute, SpaceKey},
+};
 use gpui::SharedString;
 use sheprd_client::protocol::{AgentStatus, ClientShellSnapshot};
+use sheprd_session::Keeper;
 
 /// Whether a Go To destination listed from `boot` still exists in `snapshot`.
 pub(super) fn destination_exists(
@@ -36,6 +41,47 @@ pub(super) fn destination_exists(
             .then_some(())
             .ok_or(Error::DestinationRemoved.into()),
     }
+}
+
+/// The route-qualified Space a Go To destination belongs to.
+pub(super) fn destination_space(
+    view: &crate::SheprdWindow,
+    endpoint_id: &str,
+    boot: &str,
+    target: NavigationTarget<&str>,
+) -> Option<SpaceKey> {
+    let index = view
+        .endpoints
+        .iter()
+        .position(|endpoint| endpoint.id == endpoint_id && endpoint.enabled)?;
+    let keeper = if boot.is_empty() {
+        Keeper::App
+    } else {
+        Keeper::Herdr1
+    };
+    let workspace = if keeper == Keeper::App {
+        let NavigationTarget::Workspace(workspace) = target else {
+            return None;
+        };
+        view.sessions(index)
+            .core
+            .as_ref()
+            .is_some_and(|session| session.workspace(workspace).is_some())
+            .then_some(workspace)?
+    } else {
+        let live = if index == view.selected_endpoint {
+            &view.live
+        } else {
+            &view.endpoints[index].live
+        };
+        let snapshot = live.snapshot.as_deref()?;
+        if snapshot.boot_id != boot {
+            return None;
+        }
+        target.workspace_id(snapshot)?
+    };
+    let route = SessionRoute::for_endpoint(&view.endpoints[index], keeper).ok()?;
+    SpaceKey::new(route, keeper, workspace).ok()
 }
 
 /// The Go To rows of the workspaces the app keeps for Herdr 2 on a host.

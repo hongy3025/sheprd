@@ -74,7 +74,7 @@ fn without_herdr_1_the_window_keeps_its_workspaces(cx: &mut TestAppContext) {
         let session = view.sessions(0).core.unwrap();
         assert_eq!(session.workspace(&id).unwrap().label, "api");
         let store = cx.global::<Store>();
-        let scope = crate::browser::scope(&view.endpoints[0]);
+        let scope = crate::browser::core_scope(&view.endpoints[0]);
         assert_eq!(store.in_workspace(&scope, &id).count(), 1);
     });
     cx.update(|_, cx| {
@@ -198,7 +198,7 @@ fn workspaces_made_in_a_row_each_start_a_shell(cx: &mut TestAppContext) {
 fn a_workspace_whose_first_tab_cannot_open_is_not_kept(cx: &mut TestAppContext) {
     let (view, cx) = window(cx, false);
     cx.update(|_, cx| {
-        let scope = crate::browser::scope(&view.read(cx).endpoints[0]);
+        let scope = crate::browser::core_scope(&view.read(cx).endpoints[0]);
         Store::update(cx, |store| {
             while store.open(scope.clone(), WORKSPACE, None, None).is_some() {}
         });

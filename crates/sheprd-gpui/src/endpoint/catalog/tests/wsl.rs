@@ -18,7 +18,7 @@ fn update(wsl: &[&str], selection: Option<Option<&str>>) -> CatalogUpdate {
 
 #[test]
 fn a_saved_distribution_is_restored_like_a_saved_host() {
-    let mut catalog = Catalog::new(&ConnectTarget::Local);
+    let mut catalog = Catalog::with_restore_route(&ConnectTarget::Local, None, None);
     catalog.accept(&update(&["Ubuntu"], Some(Some("wsl:Ubuntu"))));
     assert_eq!(catalog.desired.as_deref(), Some("wsl:Ubuntu"));
     assert!(catalog.restore_pending);
@@ -40,7 +40,7 @@ fn only_saved_devices_are_offered() {
 
 #[test]
 fn choosing_a_distribution_queues_its_endpoint_id() {
-    let mut catalog = Catalog::new(&ConnectTarget::Local);
+    let mut catalog = Catalog::with_restore_route(&ConnectTarget::Local, None, None);
     catalog.choose("wsl:Ubuntu");
     assert_eq!(catalog.desired.as_deref(), Some("wsl:Ubuntu"));
     assert_eq!(catalog.queued_write, Some(Some("wsl:Ubuntu".into())));

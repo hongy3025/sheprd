@@ -13,6 +13,7 @@ use super::{
     agents::status_priority,
     row::{Counts, PrBadge, first_text},
 };
+use crate::SheprdWindow;
 use crate::config::{ChangeCounts, Theme};
 use sheprd_client::protocol::AgentStatus;
 use sheprd_session::Workspace;
@@ -94,6 +95,22 @@ pub(super) fn visible_workspace_entries(
             Some((index, child, group))
         })
         .collect()
+}
+
+/// Visible rows that belong to this window. The same projection drives the
+/// painted tree, its navigation order, and the hosted/sidebar data.
+pub(crate) fn visible_owned(
+    window: &SheprdWindow,
+    endpoint_index: usize,
+    workspaces: &[Workspace],
+    collapsed: &HashSet<String>,
+) -> Vec<(usize, bool, Option<String>)> {
+    let mut entries = visible_workspace_entries(workspaces, collapsed);
+    entries.retain(|(index, _, _)| {
+        let workspace = &workspaces[*index];
+        window.owns_space(endpoint_index, workspace.keeper, &workspace.id)
+    });
+    entries
 }
 
 /// Cached pull request, change counts, dirty, note, and teleported marks for a worktree row, if

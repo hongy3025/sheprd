@@ -5,6 +5,7 @@
 use crate::{SheprdWindow, browser::TabId};
 use gpui::Context;
 use sheprd_backend::TerminalId;
+use sheprd_client::protocol::ClientShellSnapshot;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum NavigationTarget<T> {
@@ -23,6 +24,23 @@ impl<T: AsRef<str>> NavigationTarget<T> {
             Self::Workspace(id) => NavigationTarget::Workspace(id.as_ref()),
             Self::Tab(id) => NavigationTarget::Tab(id.as_ref()),
             Self::Pane(id) => NavigationTarget::Pane(id.as_ref()),
+        }
+    }
+
+    /// The workspace a destination belongs to, if the snapshot contains it.
+    pub(crate) fn workspace_id<'a>(&'a self, snapshot: &'a ClientShellSnapshot) -> Option<&'a str> {
+        match self {
+            Self::Workspace(id) => Some(id.as_ref()),
+            Self::Tab(id) => snapshot
+                .tabs
+                .iter()
+                .find(|tab| tab.tab_id == id.as_ref())
+                .map(|tab| tab.workspace_id.as_str()),
+            Self::Pane(id) => snapshot
+                .panes
+                .iter()
+                .find(|pane| pane.pane_id == id.as_ref())
+                .map(|pane| pane.workspace_id.as_str()),
         }
     }
 }

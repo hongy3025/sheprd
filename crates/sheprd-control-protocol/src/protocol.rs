@@ -31,8 +31,9 @@ pub enum Placement {
 /// 4: `link`. 5: the `tab` family's `zoom`. 6: the `cloud` family. 7: `chat`.
 /// 8: `host` `automation_approve`. 9: `remote`. 10: `settings` `language`.
 /// 11: `mod`. 12: `window` `alerts`. 13: `chat` `shortcuts`.
-/// 14: Agent Sidebar summaries, recaps, and settings.
-pub const PROTOCOL_VERSION: u32 = 14;
+/// 14: Agent Sidebar summaries, recaps, and settings. 15: logical window
+/// directory and ownership operations.
+pub const PROTOCOL_VERSION: u32 = 15;
 
 /// Older apps and clients know only tabs, so a tab is left off the wire.
 fn is_tab(placement: &Placement) -> bool {
@@ -147,7 +148,7 @@ pub struct Caller {
     /// sessions' identical workspace IDs apart.
     #[serde(default)]
     pub daemon_socket: Option<String>,
-    /// The window to act in, by the ID `window list` reports.
+    /// The live native window to act in, by its runtime ID from `window list`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<u64>,
     /// The herdr-core terminal the caller runs in (`HC_TERMINAL_ID`), such

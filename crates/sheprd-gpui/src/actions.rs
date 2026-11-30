@@ -15,6 +15,8 @@ actions!(
         HideOthers,
         ShowAll,
         Minimize,
+        RenameCurrentWindow,
+        DeleteCurrentWindow,
         ZoomWindow,
         PlaySound,
         RingBellPreview,
@@ -61,6 +63,30 @@ pub(crate) fn edit_key(key: &str) -> KeyDownEvent {
 #[action(no_json)]
 pub(crate) struct RunCommand {
     pub(crate) command: Command,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, Action)]
+#[action(no_json)]
+pub(crate) struct ActivateLogicalWindow {
+    pub(crate) id: crate::window_ownership::LogicalWindowId,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, Action)]
+#[action(no_json)]
+pub(crate) struct RenameLogicalWindow {
+    pub(crate) id: crate::window_ownership::LogicalWindowId,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, Action)]
+#[action(no_json)]
+pub(crate) struct ResetLogicalWindowTitle {
+    pub(crate) id: crate::window_ownership::LogicalWindowId,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize, Action)]
+#[action(no_json)]
+pub(crate) struct DestroyLogicalWindow {
+    pub(crate) id: crate::window_ownership::LogicalWindowId,
 }
 
 /// Picks the sidebar layout, from View > Layout.

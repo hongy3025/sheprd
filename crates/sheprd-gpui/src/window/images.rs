@@ -146,6 +146,9 @@ impl SheprdWindow {
     }
 
     pub(crate) fn focused_input_target(&self) -> Option<InputTarget> {
+        if !self.surface_ready_for_owner() {
+            return None;
+        }
         let surface = self.live.surface.as_ref()?;
         if let Some(popup) = &surface.popup {
             Some(InputTarget::Popup(popup.terminal_id.clone()))
@@ -163,6 +166,7 @@ impl SheprdWindow {
         let endpoint = &self.endpoints[self.selected_endpoint];
         if self.selected_is_remote() != image.remote
             || self.menu.page.is_some()
+            || !self.surface_owner_allowed()
             || !self.live.status.is_connected()
             || self.pending_navigation.is_some()
             || self.live.activation_pending()

@@ -13,6 +13,12 @@ Engineering guidance for agents working in this repository. Read this alongside
 - Never modify or patch Herdr itself. It is owned by an unrelated external team;
   sibling Herdr checkouts are read-only references. Propose an upstream PR only
   when genuinely justified, never make incidental upstream edits for this client.
+- On Windows, when the user asks to build a release version (发布版 / portable),
+  default to running `build-portable.cmd` (pass `--build` when binaries need to
+  be compiled) to build and output to `dist\sheprd-portable`.
+- On Windows, after completing any code change to `sheprd-gpui`, always build
+  the debug `sheprd.exe` (`cargo build -p sheprd-gpui --bin sheprd`) so
+  `launch-portable-debug.cmd` runs the latest build.
 
 ## Architecture
 

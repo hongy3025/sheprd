@@ -162,7 +162,7 @@ impl Render for SheprdWindow {
         // Paints the frame on screen, which during a focus change is the one
         // presented before it: the terminal area never blanks between two
         // projections. What the client knows to be current stays in `live`.
-        let picture = self.presentation.picture(&self.live);
+        let picture = self.owner_picture();
         let surface = picture.as_ref().map(|picture| picture.frame.clone());
         let images = picture.as_ref().map(|picture| picture.images.clone());
         // A group picking the tab another shows paints this same frame.
@@ -949,5 +949,14 @@ impl Render for SheprdWindow {
             self.append_overlays(&mut root, window, cx);
         }
         crate::titlebar::frame(window, self.theme.active, root)
+    }
+}
+
+impl SheprdWindow {
+    pub(super) fn owner_picture(&mut self) -> Option<crate::presentation::Picture> {
+        if !self.surface_owner_allowed() {
+            return None;
+        }
+        self.presentation.picture(&self.live)
     }
 }

@@ -229,7 +229,7 @@ impl SheprdWindow {
     /// uses an inert focus target so its hidden terminal cannot receive input.
     fn focused_chat_handle(&self, window: &Window, cx: &App) -> Option<FocusHandle> {
         let surface = self.live.surface.as_deref()?;
-        if surface.popup.is_some() || !self.live.surface_ready() {
+        if surface.popup.is_some() || !self.surface_ready_for_owner() {
             return None;
         }
         let pane_id = self.live.snapshot.as_ref()?.focused_pane_id.as_deref()?;
@@ -317,6 +317,7 @@ impl SheprdWindow {
         };
         if self.menu.page.is_some()
             || self.copy_mode_active()
+            || !self.surface_ready_for_owner()
             || !(self.focus.is_focused(window) || self.chat_focused(window, cx))
             || self.keymap().pane_key(key).is_some()
         {

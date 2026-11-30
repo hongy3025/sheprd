@@ -121,6 +121,33 @@ pub enum WindowOp {
     /// Detach from the selected host; it keeps running.
     Detach,
     Reconnect,
+    /// Open a Closed logical window by its persistent ID.
+    Open {
+        logical_id: u64,
+    },
+    /// Move a primary Space and its linked children to another logical window.
+    MoveSpace {
+        primary: String,
+        destination: u64,
+        #[serde(default)]
+        host: Option<String>,
+    },
+    /// Close this native instance while retaining its logical record.
+    Close,
+    /// Ask the user to destroy a logical window and return its Spaces to main.
+    Destroy {
+        logical_id: u64,
+    },
+    Rename {
+        title: String,
+    },
+    ResetTitle,
+    /// Explicitly focus a Space in its owning window.
+    FocusSpace {
+        space: String,
+        #[serde(default)]
+        host: Option<String>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -250,6 +277,17 @@ pub struct AlertInfo {
     pub at: u64,
 }
 
+/// A persistent window identity and its optional live native instance.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowDirectoryEntry {
+    pub logical_id: u64,
+    pub runtime_id: Option<u64>,
+    pub main: bool,
+    pub open: bool,
+    pub title: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Reply {
@@ -270,6 +308,9 @@ pub enum Reply {
     },
     Windows {
         windows: Vec<WindowInfo>,
+    },
+    WindowDirectory {
+        entries: Vec<WindowDirectoryEntry>,
     },
     Alerts {
         alerts: Vec<AlertInfo>,

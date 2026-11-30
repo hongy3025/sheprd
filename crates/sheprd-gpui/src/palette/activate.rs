@@ -111,8 +111,15 @@ impl SheprdWindow {
         {
             match self.go_to_ready(endpoint, boot, target.as_deref()) {
                 Ok(selected) => {
+                    let space =
+                        super::go_to::destination_space(self, endpoint, boot, target.as_deref());
                     remember(cx);
                     self.dismiss_menu(window, cx);
+                    if let Some(space) = space
+                        && self.navigate_to_owner(space, target.into(), cx)
+                    {
+                        return;
+                    }
                     if selected {
                         self.navigate(target.as_deref(), cx);
                     } else {

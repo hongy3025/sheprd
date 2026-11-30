@@ -9,7 +9,7 @@ use crate::{
     endpoint::Endpoint,
     session_model::Sessions,
     sidebar::workspaces::{
-        displayed_workspace_status, visible_workspace_entries, workspace_badge, workspace_entries,
+        displayed_workspace_status, visible_owned, workspace_badge, workspace_entries,
         workspace_label, workspace_note,
     },
     window::SheprdWindow,
@@ -129,7 +129,7 @@ impl SheprdWindow {
                     "label": endpoint.label,
                     "load": reading.as_ref().map(|reading| load_state(Some(reading))),
                     "removing": self.device_removing(endpoint),
-                    "search": search_rows(endpoint, &sessions, cx),
+                    "search": search_rows(self, index, endpoint, &sessions, cx),
                     "selected": selected,
                     "workspaces": rows,
                 })
@@ -153,6 +153,9 @@ impl SheprdWindow {
             let front = Sessions::front_of(keeper, session, kept_front);
             for (row, child) in workspace_entries(&session.workspaces) {
                 let workspace = &session.workspaces[row];
+                if !self.owns_space(self.selected_endpoint, keeper, &workspace.id) {
+                    continue;
+                }
                 number += 1;
                 let place = Place {
                     index: self.selected_endpoint,
@@ -214,7 +217,7 @@ impl SheprdWindow {
             let front = selected
                 .then(|| Sessions::front_of(keeper, session, kept_front))
                 .flatten();
-            for (row, child, group) in visible_workspace_entries(&session.workspaces, collapsed) {
+            for (row, child, group) in visible_owned(self, index, &session.workspaces, collapsed) {
                 let workspace = &session.workspaces[row];
                 number += 1;
                 let place = Place {
@@ -297,7 +300,13 @@ impl SheprdWindow {
 /// Every workspace of a device, folded or not, with what the sidebar's search
 /// matches: its name, its branch and the note on its checkout, as the
 /// window's own search reads them.
-fn search_rows(endpoint: &Endpoint, sessions: &Sessions, cx: &App) -> Vec<Value> {
+fn search_rows(
+    window: &SheprdWindow,
+    index: usize,
+    endpoint: &Endpoint,
+    sessions: &Sessions,
+    cx: &App,
+) -> Vec<Value> {
     let notes = crate::worktree_notes::Notes::of(cx);
     sessions
         .each()
@@ -306,6 +315,7 @@ fn search_rows(endpoint: &Endpoint, sessions: &Sessions, cx: &App) -> Vec<Value>
                 .into_iter()
                 .map(move |(row, child)| (&session.workspaces[row], child))
         })
+        .filter(|(workspace, _)| window.owns_space(index, workspace.keeper, &workspace.id))
         .map(|(workspace, child)| {
             json!({
                 "agent_status": status_name(workspace.status),

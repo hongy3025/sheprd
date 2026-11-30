@@ -30,7 +30,7 @@ fn kept_tab(view: &Entity<SheprdWindow>, cx: &mut VisualTestContext, names: &[&s
             let workspace = view
                 .open_kept_workspace(None, Path::new("/src/api"), location, window, cx)
                 .unwrap();
-            let scope = crate::browser::scope(&view.endpoints[0]);
+            let scope = crate::browser::core_scope(&view.endpoints[0]);
             let tab = cx
                 .global::<Store>()
                 .in_workspace(&scope, &workspace)

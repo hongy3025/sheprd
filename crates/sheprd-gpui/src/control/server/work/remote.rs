@@ -40,10 +40,10 @@ impl SheprdWindow {
         };
         let driven = matches!(&stored.location, Some(Location::CoreTerminal { panes, observe: false, .. }) if panes.contains(terminal));
         if scope.is_local()
-            || stored.scope != *scope
+            || stored.scope.host_scope() != *scope
             || stored.workspace_id != workspace
             || !driven
-            || self.core_terminals.host_of(tab) != Host::Remote(scope.clone())
+            || self.core_terminals.host_of(tab) != Host::of(scope)
             || !self.core_terminals.tab_terminals(tab).contains(&terminal)
         {
             return Response::error(
@@ -55,7 +55,7 @@ impl SheprdWindow {
         let Some(index) = self
             .endpoints
             .iter()
-            .position(|endpoint| crate::browser::scope(endpoint) == *scope)
+            .position(|endpoint| crate::browser::scope_matches(endpoint, scope))
         else {
             return Response::error(ErrorCode::WorkspaceNotFound, "The caller's host is gone");
         };

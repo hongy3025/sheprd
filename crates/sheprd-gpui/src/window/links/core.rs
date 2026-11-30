@@ -52,7 +52,7 @@ impl SheprdWindow {
             Host::Local => true,
             Host::Remote(scope) => self.endpoints.iter().any(|endpoint| {
                 endpoint.enabled
-                    && crate::browser::scope(endpoint) == *scope
+                    && crate::browser::scope_matches(endpoint, scope)
                     && Some(&endpoint.connection.target) == target
             }),
         };
@@ -108,7 +108,7 @@ impl SheprdWindow {
                                 Host::Local => true,
                                 Host::Remote(scope) => this.endpoints.iter().any(|endpoint| {
                                     endpoint.enabled
-                                        && crate::browser::scope(endpoint) == *scope
+                                        && crate::browser::scope_matches(endpoint, scope)
                                         && endpoint.connection.target == route
                                 }),
                             } =>

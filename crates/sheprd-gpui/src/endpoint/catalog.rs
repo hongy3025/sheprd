@@ -4,6 +4,7 @@
 //! come from upstream's endpoint catalog; WSL distributions from this client's
 //! own list beside it, which upstream never reads.
 use super::{Endpoint, LOCAL, SAVED_PREFIX, WSL_PREFIX};
+use crate::window_ownership::SessionRoute;
 use crate::{Error, Result, SheprdWindow, storage_warning::StorageFailure};
 use gpui::Context;
 use sheprd_client::{ConnectTarget, SavedHost, WslHost};
@@ -16,6 +17,7 @@ pub(crate) struct Catalog {
     development: Option<bool>,
     pending: Option<mpsc::Receiver<Result<CatalogUpdate>>>,
     next_poll: Instant,
+    restore_route: Option<SessionRoute>,
     /// The endpoint ID to restore, or `None` for Local.
     pub(super) desired: Option<String>,
     pub(super) initialized: bool,
@@ -46,8 +48,21 @@ impl CatalogUpdate {
                 .iter()
                 .any(|host| host.enabled && host.id == profile);
         }
-        id.strip_prefix(WSL_PREFIX)
+        if id
+            .strip_prefix(WSL_PREFIX)
             .is_some_and(|distro| self.wsl.iter().any(|host| host.distro == distro))
+        {
+            return true;
+        }
+        #[cfg(feature = "cloud")]
+        if self
+            .cloud
+            .as_ref()
+            .is_some_and(|devices| devices.iter().any(|device| device.endpoint_id() == id))
+        {
+            return true;
+        }
+        false
     }
 }
 
@@ -109,15 +124,20 @@ fn store(development: bool, selected: Option<&str>) -> Result<()> {
 }
 
 impl Catalog {
-    pub fn new(target: &ConnectTarget) -> Self {
+    pub(crate) fn with_restore_route(
+        target: &ConnectTarget,
+        development: Option<bool>,
+        restore_route: Option<SessionRoute>,
+    ) -> Self {
         Self {
-            development: match target {
+            development: development.or_else(|| match target {
                 ConnectTarget::Socket(_) => None,
                 ConnectTarget::Session { development, .. } => Some(*development),
                 _ => Some(false),
-            },
+            }),
             pending: None,
             next_poll: Instant::now(),
+            restore_route,
             desired: None,
             initialized: false,
             restore_pending: false,
@@ -125,6 +145,12 @@ impl Catalog {
             writing: None,
             last_failure: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn disable_polling(&mut self) {
+        self.development = None;
+        self.pending = None;
     }
 
     pub(super) fn poll(&mut self) -> Option<Result<CatalogUpdate>> {
@@ -174,9 +200,27 @@ impl Catalog {
         self.initialized
     }
 
+    pub(crate) fn select_route(&mut self, route: SessionRoute) {
+        let desired = match &route {
+            SessionRoute::HerdrRemote { endpoint_id, .. }
+            | SessionRoute::CoreRemote { endpoint_id } => Some(endpoint_id.clone()),
+            _ => None,
+        };
+        self.restore_route = Some(route);
+        if !self.initialized {
+            self.desired = desired;
+            self.restore_pending = self.desired.is_some();
+        }
+    }
+
     pub(super) fn accept(&mut self, update: &CatalogUpdate) {
         if !self.initialized {
-            self.desired = update.selection.clone().flatten();
+            self.desired = match self.restore_route.as_ref() {
+                Some(SessionRoute::HerdrRemote { endpoint_id, .. })
+                | Some(SessionRoute::CoreRemote { endpoint_id }) => Some(endpoint_id.clone()),
+                Some(_) => None,
+                None => update.selection.clone().flatten(),
+            };
             self.restore_pending = self.desired.is_some();
             self.initialized = true;
         }
@@ -193,6 +237,40 @@ impl Catalog {
         self.desired = (id != LOCAL).then(|| id.to_owned());
         if self.development.is_some() {
             self.queued_write = Some(self.desired.clone());
+        }
+    }
+
+    fn target_for_device(&self, device: &Device) -> ConnectTarget {
+        match self.restore_route.as_ref() {
+            Some(SessionRoute::HerdrRemote {
+                endpoint_id,
+                session,
+            }) if endpoint_id == &device.id => match &device.target {
+                ConnectTarget::Ssh { target, .. } => ConnectTarget::Ssh {
+                    target: target.clone(),
+                    session: session.clone(),
+                },
+                ConnectTarget::Wsl { distro, .. } => ConnectTarget::Wsl {
+                    distro: distro.clone(),
+                    session: session.clone(),
+                },
+                #[cfg(feature = "cloud")]
+                ConnectTarget::Cloud {
+                    provider,
+                    account,
+                    id,
+                    machine,
+                    ..
+                } => ConnectTarget::Cloud {
+                    provider: *provider,
+                    account: account.clone(),
+                    id: id.clone(),
+                    machine: machine.clone(),
+                    session: session.clone(),
+                },
+                _ => device.target.clone(),
+            },
+            _ => device.target.clone(),
         }
     }
 
@@ -333,26 +411,32 @@ impl SheprdWindow {
         let mut previous = std::mem::take(&mut self.endpoints);
         let mut next = vec![previous.remove(0)];
         for device in devices {
-            let mut endpoint = if let Some(index) = previous.iter().position(|e| e.id == device.id)
-            {
-                previous.remove(index)
-            } else {
-                Endpoint::new(
-                    device.id,
-                    device.label.clone(),
-                    device.target.clone(),
-                    device.enabled,
-                )
-            };
+            let target = self.catalog.target_for_device(&device);
+            let (mut endpoint, is_new) =
+                if let Some(index) = previous.iter().position(|e| e.id == device.id) {
+                    (previous.remove(index), false)
+                } else {
+                    (
+                        Endpoint::new(
+                            device.id,
+                            device.label.clone(),
+                            device.target.clone(),
+                            device.enabled,
+                        ),
+                        true,
+                    )
+                };
             let changed =
                 endpoint.enabled != device.enabled || entry_changed(&endpoint, &device.target);
             if changed {
                 endpoint.stop();
                 endpoint.attempts = 0;
-                endpoint.connection.target = device.target.clone();
+                endpoint.connection.target = target;
                 endpoint.enabled = device.enabled;
                 endpoint.detached = false;
                 endpoint.retry_at = Instant::now();
+            } else if is_new {
+                endpoint.connection.target = target;
             }
             endpoint.label = device.label;
             endpoint.saved = Some(device.target);
@@ -372,8 +456,6 @@ impl SheprdWindow {
                 .filter(|endpoint| endpoint.enabled)
                 .map(|endpoint| endpoint.id.as_str()),
         );
-        // A tab torn off another window may belong to a host just listed.
-        self.land_arrival(true, cx);
         cx.notify();
     }
 }

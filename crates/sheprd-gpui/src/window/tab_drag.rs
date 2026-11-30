@@ -9,7 +9,7 @@
 //! every attached client. A browser tab is this client's own and moves at
 //! once. Each kind moves among its own, since Herdr tabs always lead a strip.
 //!
-//! Dropped outside the window, a tab opens in a new window (`tab_tear`).
+//! Dropping outside the window cancels the drag.
 // i18n: migrated
 
 use super::SheprdWindow;
@@ -334,8 +334,7 @@ impl SheprdWindow {
     }
 
     /// Ends the drag on release, moving the tab if it was lifted over a gap
-    /// or another group, or opening it in a new window if it was carried
-    /// out of this one. Returns whether it had lifted, in which case the
+    /// or another group. Returns whether it had lifted, in which case the
     /// release is not a click.
     pub(super) fn release_tab_drag(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let over = self.drop_group();
@@ -347,7 +346,6 @@ impl SheprdWindow {
         }
         cx.notify();
         if drag.outside {
-            self.tear_off_tab(&drag, window, cx);
             return true;
         }
         if let Some(group) = over {

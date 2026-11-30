@@ -23,7 +23,7 @@ pub(super) fn check_workspace_menu_rows(
     });
     assert!(cx.debug_bounds("workspace-menu-Close group").is_some());
     assert!(cx.debug_bounds("workspace-menu-New worktree").is_some());
-    // Tiles stack a 20px icon over a centred caption.
+    // Tiles lay out a 14px icon beside a compact label.
     for (label, tile, icon, text) in [
         (
             "Rename",
@@ -47,13 +47,13 @@ pub(super) fn check_workspace_menu_rows(
         let tile = cx.debug_bounds(tile).unwrap();
         let icon = cx.debug_bounds(icon).unwrap();
         let text = cx.debug_bounds(text).unwrap();
-        assert_eq!(icon.size, size(px(20.), px(20.)), "{label}");
+        assert_eq!(icon.size, size(px(14.), px(14.)), "{label}");
         assert!(
-            icon.bottom() <= text.top(),
-            "{label}: icon must sit above caption"
+            icon.right() <= text.left(),
+            "{label}: icon must sit beside caption"
         );
         assert!(
-            (icon.center().x - tile.center().x).abs() <= px(1.),
+            (icon.center().y - tile.center().y).abs() <= px(1.),
             "{label}"
         );
         assert!(
@@ -61,6 +61,12 @@ pub(super) fn check_workspace_menu_rows(
             "{label}"
         );
     }
+    let tiles_bounds = cx.debug_bounds("workspace-menu-tiles").unwrap();
+    assert!(
+        tiles_bounds.size.height <= px(90.),
+        "compact tile grid should stay under 90px, got {:?}",
+        tiles_bounds.size.height
+    );
     // Same row: the three tiles share one top edge, in grid order.
     let new = cx.debug_bounds("workspace-menu-New worktree").unwrap();
     let rename = cx.debug_bounds("workspace-menu-Rename").unwrap();
@@ -165,7 +171,15 @@ pub(super) fn check_menu_anchor(view: &Entity<SheprdWindow>, cx: &mut gpui::Visu
                 full_draw(window, cx).clear(cx);
             });
             let panel = cx.debug_bounds("menu-panel").unwrap();
-            assert_eq!(panel.size.width, px(if dialog { 420. } else { 340. }));
+            if dialog {
+                assert_eq!(panel.size.width, px(420.));
+            } else {
+                assert!(
+                    panel.size.width >= px(340.) && panel.size.width <= px(420.),
+                    "unexpected popover width: {:?}",
+                    panel.size.width
+                );
+            }
             if dialog {
                 // A dialog is a modal decision, so it centres on the window and
                 // ignores the anchor the row menu was opened from.

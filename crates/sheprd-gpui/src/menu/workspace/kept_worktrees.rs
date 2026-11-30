@@ -420,7 +420,8 @@ impl SheprdWindow {
                 result,
             } => {
                 if self.endpoints.iter().any(|endpoint| {
-                    crate::browser::scope(endpoint) == scope && endpoint.connection.target == target
+                    crate::browser::scope_matches(endpoint, &scope)
+                        && endpoint.connection.target == target
                 }) {
                     self.finish_kept_removal(&request, &scope, &workspace, result, window, cx);
                 }
@@ -603,7 +604,7 @@ impl SheprdWindow {
         cx: &mut Context<Self>,
     ) {
         let Some(index) = self.endpoints.iter().position(|endpoint| {
-            crate::browser::scope(endpoint) == *scope && endpoint.connection.target == *target
+            crate::browser::scope_matches(endpoint, scope) && endpoint.connection.target == *target
         }) else {
             return;
         };

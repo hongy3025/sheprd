@@ -346,7 +346,8 @@ impl SheprdWindow {
         let waiting = cx
             .try_global::<Feedback>()
             .is_some_and(|feedback| feedback.is_waiting(&target));
-        let here = crate::browser::scope(&self.endpoints[self.selected_endpoint]) == target.scope;
+        let here =
+            crate::browser::scope_matches(&self.endpoints[self.selected_endpoint], &target.scope);
         let snapshot = self.live.snapshot.clone();
         let shown = snapshot.as_deref().filter(|snapshot| {
             here && snapshot

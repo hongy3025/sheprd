@@ -1,7 +1,7 @@
 //! Tabs an agent asks for, from this machine's control socket or a remote
 //! host's request, and the workspace switch that shows them.
 
-use super::{scope, store};
+use super::{store, workspace_scope};
 use crate::{
     NavigationTarget, SheprdWindow,
     browser::{Location, Store, TabId},
@@ -17,13 +17,14 @@ impl SheprdWindow {
         &mut self,
         index: usize,
         workspace: &str,
+        keeper: sheprd_session::Keeper,
         origin: Option<&str>,
         location: &Location,
         focus: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<TabId> {
-        let scope = scope(&self.endpoints[index]);
+        let scope = workspace_scope(&self.endpoints[index], keeper).ok()?;
         // An agent showing the same page again gets its tab back, reloaded,
         // rather than another tab for every revision.
         let before =

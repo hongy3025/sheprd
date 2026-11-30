@@ -2,10 +2,14 @@
 //! background validation and the correlated daemon response.
 
 use super::{Error, LocalTarget, ProjectOperation, project_create, projects};
-use crate::{NavigationTarget, Result, SheprdWindow};
+use crate::{
+    NavigationTarget, Result, SheprdWindow,
+    window_ownership::{SessionRoute, SpaceKey},
+};
 use gpui::{Context, Window};
 use serde_json::{Value, json};
 use sheprd_client::{Method, protocol::ClientShellSnapshot};
+use sheprd_session::Keeper;
 use std::{path::PathBuf, sync::Arc};
 
 impl SheprdWindow {
@@ -210,7 +214,24 @@ impl SheprdWindow {
                     return;
                 }
                 if let Some(workspace) = existing {
+                    let space = SessionRoute::for_endpoint(
+                        &this.endpoints[index],
+                        Keeper::Herdr1,
+                    )
+                    .ok()
+                    .and_then(|route| {
+                        SpaceKey::new(route, Keeper::Herdr1, workspace.clone()).ok()
+                    });
                     this.dismiss_menu(window, cx);
+                    if let Some(space) = space
+                        && this.navigate_to_owner(
+                            space,
+                            NavigationTarget::Workspace(workspace.clone()),
+                            cx,
+                        )
+                    {
+                        return;
+                    }
                     this.navigate_endpoint(crate::endpoint::LOCAL, NavigationTarget::Workspace(&workspace), cx);
                     return;
                 }
@@ -327,6 +348,7 @@ impl SheprdWindow {
         match result {
             Ok(response) => match created_workspace(&response) {
                 Ok(workspace) => {
+                    self.claim_created_space(index, Keeper::Herdr1, &workspace, cx);
                     self.dismiss_menu(window, cx);
                     self.navigate_endpoint(
                         crate::endpoint::LOCAL,

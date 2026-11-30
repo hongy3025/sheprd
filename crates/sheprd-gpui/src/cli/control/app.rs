@@ -1,6 +1,9 @@
 //! `app`, `window`, and `ui`.
 use super::{Args, CliError, FontSize, Size, Switch, switch, unknown};
+use crate::window_ownership::clean_title;
 use sheprd_control_protocol::protocol::app::{MAX_AGENT_SIDEBAR_PANE_ID_BYTES, TraceFilter};
+
+const MAX_WINDOW_SCOPE_BYTES: usize = 512;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppCommand {
@@ -18,6 +21,26 @@ pub enum WindowCommand {
     },
     Focus {
         id: u64,
+    },
+    Open {
+        logical_id: u64,
+    },
+    MoveSpace {
+        primary: String,
+        destination: u64,
+        host: Option<String>,
+    },
+    Close,
+    Destroy {
+        logical_id: u64,
+    },
+    Rename {
+        title: String,
+    },
+    ResetTitle,
+    FocusSpace {
+        space: String,
+        host: Option<String>,
     },
     Fullscreen(Switch),
     /// Report the size, or set it.
@@ -79,12 +102,80 @@ pub(super) fn window(args: &mut Args) -> Result<WindowCommand, CliError> {
                 .parse()
                 .map_err(|_| CliError::InvalidValue("ID"))?,
         },
+        Some("open") => WindowCommand::Open {
+            logical_id: logical_window_id(args)?,
+        },
+        Some("move-space") => WindowCommand::MoveSpace {
+            primary: space_id(args, "PRIMARY")?,
+            destination: logical_window_id_value(
+                &args
+                    .text_option("--to")?
+                    .ok_or(CliError::MissingValue("--to"))?,
+            )?,
+            host: host_option(args)?,
+        },
+        Some("close") => WindowCommand::Close,
+        Some("destroy") => WindowCommand::Destroy {
+            logical_id: logical_window_id(args)?,
+        },
+        Some("rename") => {
+            let reset = args.flag("--reset");
+            match (reset, args.words()?) {
+                (true, None) => WindowCommand::ResetTitle,
+                (true, Some(_)) => return Err(CliError::InvalidValue("TITLE or --reset")),
+                (false, Some(title)) => WindowCommand::Rename {
+                    title: clean_title(&title).ok_or(CliError::InvalidValue("TITLE"))?,
+                },
+                (false, None) => {
+                    return Err(CliError::MissingArgument {
+                        command: "window",
+                        what: "TITLE or --reset",
+                    });
+                }
+            }
+        }
+        Some("focus-space") => WindowCommand::FocusSpace {
+            space: space_id(args, "SPACE")?,
+            host: host_option(args)?,
+        },
         Some("fullscreen") => WindowCommand::Fullscreen(switch(args.positional())?),
         Some("size") => WindowCommand::Size(args.positional().map(size).transpose()?),
         Some("detach") => WindowCommand::Detach,
         Some("reconnect") => WindowCommand::Reconnect,
         _ => return Err(unknown("window", verb)),
     })
+}
+
+fn logical_window_id(args: &mut Args) -> Result<u64, CliError> {
+    logical_window_id_value(&args.required_text("LOGICAL_ID")?)
+}
+
+fn logical_window_id_value(value: &str) -> Result<u64, CliError> {
+    value
+        .parse::<u64>()
+        .ok()
+        .filter(|id| *id != 0)
+        .ok_or(CliError::InvalidValue("LOGICAL_ID"))
+}
+
+fn space_id(args: &mut Args, name: &'static str) -> Result<String, CliError> {
+    let id = args.required_text(name)?;
+    if id.is_empty() || id.len() > MAX_WINDOW_SCOPE_BYTES || id.chars().any(char::is_control) {
+        return Err(CliError::InvalidValue(name));
+    }
+    Ok(id)
+}
+
+fn host_option(args: &mut Args) -> Result<Option<String>, CliError> {
+    args.text_option("--host")?
+        .map(|host| {
+            if host.len() <= MAX_WINDOW_SCOPE_BYTES && !host.chars().any(char::is_control) {
+                Ok(host)
+            } else {
+                Err(CliError::InvalidValue("HOST"))
+            }
+        })
+        .transpose()
 }
 
 /// `WIDTHxHEIGHT` in points, each within what a screen can hold.

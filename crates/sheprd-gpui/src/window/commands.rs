@@ -19,6 +19,7 @@ use crate::{
     open_additional_window, state,
 };
 use gpui::{Context, Window};
+use sheprd_client::Method;
 use std::time::Duration;
 
 impl SheprdWindow {
@@ -230,6 +231,22 @@ impl SheprdWindow {
         // Anything of Herdr 1's brings its focused workspace back in front.
         self.leave_kept_workspace();
         self.note_editor_navigation(target.as_deref());
+        let selected_space = self.logical_window_id.and_then(|owner| {
+            let snapshot = self.live.snapshot.as_deref()?;
+            let workspace_id = target.workspace_id(snapshot)?;
+            let route = crate::window_ownership::SessionRoute::for_endpoint(
+                &self.endpoints[self.selected_endpoint],
+                sheprd_session::Keeper::Herdr1,
+            )
+            .ok()?;
+            let space = crate::window_ownership::SpaceKey::new(
+                route,
+                sheprd_session::Keeper::Herdr1,
+                workspace_id,
+            )
+            .ok()?;
+            Some((owner, space))
+        });
         let queued = self.request_focus_change(
             &fl!("window-notices-navigate"),
             Some((&target).into()),
@@ -239,6 +256,12 @@ impl SheprdWindow {
                 NavigationTarget::Pane(id) => handle.focus_pane(boot, id),
             },
         );
+        if queued
+            && let Some((owner, space)) = selected_space
+            && self.logical_window_id == Some(owner)
+        {
+            self.remember_space_selection(space, cx);
+        }
         self.discard_composition(cx);
         cx.notify();
         queued
@@ -819,9 +842,13 @@ impl SheprdWindow {
         if let Some(snapshot) = &self.live.snapshot
             && let Some((method, params)) = controls::request(command, snapshot)
         {
-            self.request_focus_change(method.as_str(), None, |handle, boot| {
-                handle.request(boot, method, params)
-            });
+            if method == Method::WorkspaceCreate {
+                self.request_space_creation_focus_change(method.as_str(), method, params);
+            } else {
+                self.request_focus_change(method.as_str(), None, |handle, boot| {
+                    handle.request(boot, method, params)
+                });
+            }
             self.discard_composition(cx);
         }
         window.focus(&self.focus, cx);
@@ -937,7 +964,7 @@ pub(crate) fn run_window_command(
     match command {
         Command::ToggleFullScreen => window.toggle_fullscreen(),
         Command::CycleWindows => cycle_windows(window, cx),
-        Command::CloseWindow => window.remove_window(),
+        Command::CloseWindow => super::ownership::close_current_window(window, cx),
         _ => return false,
     }
     true

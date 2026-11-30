@@ -432,6 +432,7 @@ impl SheprdWindow {
     /// applies a motion's or search's answer, retries a stale one, and runs
     /// keys that waited behind it.
     pub(crate) fn poll_copy_mode(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let surface_ready = self.surface_ready_for_owner();
         let Some(state) = &mut self.copy_mode else {
             return;
         };
@@ -453,9 +454,7 @@ impl SheprdWindow {
         }
         // Its pane left the screen with its tab; the keyboard must not stay
         // with a mode nobody can see.
-        if self.live.surface_ready()
-            && pane_of(self.live.surface.as_deref(), state.mode.pane_id()).is_none()
-        {
+        if surface_ready && pane_of(self.live.surface.as_deref(), state.mode.pane_id()).is_none() {
             self.close_copy_search(window, cx);
             self.leave_copy_mode(cx);
             return;

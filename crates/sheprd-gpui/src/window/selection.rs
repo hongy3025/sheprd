@@ -234,7 +234,7 @@ impl SheprdWindow {
     /// that copy reads the rows the pane does not show. `false` when the
     /// terminal shows nothing to select.
     pub(crate) fn select_all(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.copy_mode_active() || self.menu.page.is_some() || !self.live.surface_ready() {
+        if self.copy_mode_active() || self.menu.page.is_some() || !self.surface_ready_for_owner() {
             return false;
         }
         let Some((target, surface)) = self
@@ -530,7 +530,7 @@ impl SheprdWindow {
         let (Some(selection), Some(surface)) = (&self.selection, &self.live.surface) else {
             return true;
         };
-        !self.live.surface_ready()
+        !self.surface_ready_for_owner()
             || selection
                 .rows(surface, self.cell_width, self.config.terminal.line_height())
                 .next()
@@ -545,7 +545,7 @@ impl SheprdWindow {
         position: Point<Pixels>,
     ) -> Option<&sheprd_client::protocol::PaneSurfaceFrame> {
         if self.menu.page.is_some()
-            || !self.live.surface_ready()
+            || !self.surface_ready_for_owner()
             || !self.bounds.contains(&position)
         {
             return None;

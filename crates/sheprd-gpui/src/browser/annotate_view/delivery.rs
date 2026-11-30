@@ -113,7 +113,10 @@ impl SheprdWindow {
         // The page's daemon must still be the one shown, in the session
         // shown now, once the screenshots are saved.
         let origin = crate::agent_notes::Origin::of(self).filter(|_| {
-            crate::browser::scope(&self.endpoints[self.selected_endpoint]) == tab.scope
+            tab.scope.keeper().is_some_and(|keeper| {
+                crate::browser::workspace_scope(&self.endpoints[self.selected_endpoint], keeper)
+                    .is_ok_and(|scope| scope == tab.scope)
+            })
         });
         self.with_notes_prompt(tab, notes, save, cx, move |this, text, cx| {
             if let Some(text) = this

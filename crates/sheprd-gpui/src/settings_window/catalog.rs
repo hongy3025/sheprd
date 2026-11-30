@@ -566,6 +566,12 @@ pub(super) const CATALOG: &[Entry] = &[
         "settings-text-shortcuts-add-description",
     ),
     entry(
+        Section::CustomCommands,
+        "custom-commands-add",
+        "settings-custom-commands-add",
+        "settings-custom-commands-add-description",
+    ),
+    entry(
         Section::Integrations,
         "integrations-search",
         "settings-integrations-search",

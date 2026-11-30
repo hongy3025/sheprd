@@ -100,6 +100,7 @@ impl SheprdWindow {
     /// Apply the daemon's answer to whichever worktree dialog is waiting for it,
     /// and to a removal whose dialog has already closed.
     pub(crate) fn update_workspace_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.update_pending_space_creation(cx);
         self.update_pending_removal(window, cx);
         self.land_dismissed_creation(cx);
         if let Some(check) = &mut self.menu.close_check
@@ -608,6 +609,14 @@ impl SheprdWindow {
                 }
                 return Ok(Submission::Awaiting {
                     focus_changed: true,
+                });
+            }
+            if action == WorkspaceAction::NewWorkspace {
+                let boot = target.boot_id.clone();
+                return self.request_space_creation(&boot, method, params).map(|_| {
+                    Submission::Queued {
+                        focus_changed: true,
+                    }
                 });
             }
             let handle = self.endpoints[self.selected_endpoint]

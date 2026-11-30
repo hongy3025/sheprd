@@ -23,11 +23,13 @@ impl Label {
     pub(crate) const CLOSE: Self = Self::new("worktree-popover-close");
     pub(crate) const CLOSE_GROUP: Self = Self::new("worktree-popover-close-group");
     pub(crate) const COLLAPSE_GROUP: Self = Self::new("worktree-popover-collapse-group");
+    pub(crate) const CUSTOM_COMMAND: Self = Self::new("worktree-popover-custom-command");
     pub(crate) const DELETE_WORKTREE: Self = Self::new("worktree-popover-delete-worktree");
     pub(crate) const EXPAND_GROUP: Self = Self::new("worktree-popover-expand-group");
     pub(crate) const FAN_OUT: Self = Self::new("worktree-popover-fan-out");
     pub(crate) const FAN_OUT_COMPARISON: Self = Self::new("worktree-popover-fan-out-comparison");
     pub(crate) const GO_TO_TELEPORTED: Self = Self::new("worktree-popover-go-to-teleported");
+    pub(crate) const MOVE_TO_WINDOW: Self = Self::new("worktree-popover-move-to-window");
     pub(crate) const MUTE: Self = Self::new("worktree-popover-mute");
     pub(crate) const NEW_WORKTREE: Self = Self::new("worktree-popover-new-worktree");
     pub(crate) const NOTE: Self = Self::new("worktree-popover-note");
@@ -111,13 +113,27 @@ const ROW_GAP: f32 = 8.;
 /// A row's leading icon, centred in the shared slot. An action without an
 /// icon keeps the empty slot so its label still lines up.
 fn leading_icon(action: WorkspaceMenuAction, label: Label, color: Rgba) -> Div {
+    leading_icon_for(action, label, false, color)
+}
+
+fn leading_icon_for(
+    action: WorkspaceMenuAction,
+    label: Label,
+    is_terminal_custom: bool,
+    color: Rgba,
+) -> Div {
+    let icon = if is_terminal_custom {
+        Some("icons/terminal.svg")
+    } else {
+        action.icon()
+    };
     div()
         .size(px(ICON_SLOT))
         .flex_none()
         .flex()
         .items_center()
         .justify_center()
-        .when_some(action.icon(), |slot, icon| {
+        .when_some(icon, |slot, icon| {
             slot.child(
                 svg()
                     .path(icon)
@@ -197,9 +213,9 @@ pub(in crate::menu) fn layout(
 const WIDTH: f32 = 340.;
 
 /// What the popover adds around its grid (inset, border, and the grid's own
-/// padding), and around each caption (the tile's padding).
+/// padding), and around each caption (the tile's horizontal padding + 14px icon + 4px gap).
 const PANEL_INSET: f32 = 28.;
-const TILE_INSET: f32 = 8.;
+const TILE_INSET: f32 = 26.;
 const TILE_GAP: f32 = 6.;
 
 impl SheprdWindow {
@@ -407,17 +423,8 @@ impl SheprdWindow {
         let theme = &self.theme;
         let label = tile.label;
         let selected = tile.enabled && self.menu.workspace_selected == Some(tile.action);
-        let primary = tile.action == WorkspaceMenuAction::Dialog(WorkspaceAction::NewWorktree);
-        let ink = if primary && tile.enabled {
-            accent(theme)
-        } else {
-            rgb(theme.foreground)
-        };
-        let resting = if primary && tile.enabled {
-            Rgba { a: 0.16, ..ink }
-        } else {
-            rgb(theme.surface).blend(rgba((theme.foreground << 8) | 0x0f))
-        };
+        let ink = rgb(theme.foreground);
+        let resting = rgb(theme.surface).blend(rgba((theme.foreground << 8) | 0x0f));
         crate::accessibility::disabled(
             div()
                 .id(label.id())
@@ -429,14 +436,13 @@ impl SheprdWindow {
         .debug_selector(move || format!("workspace-menu-{}", label.english()))
         .flex_1()
         .min_w_0()
-        .min_h(px(64.))
+        .min_h(px(32.))
         .px(px(4.))
-        .py(px(10.))
+        .py(px(6.))
         .flex()
-        .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(6.))
+        .gap(px(4.))
         .rounded(px(crate::config::corners::CONTROL))
         .bg(if selected { rgb(theme.active) } else { resting })
         .text_color(ink)
@@ -445,7 +451,7 @@ impl SheprdWindow {
             tile_div.child(
                 svg()
                     .path(icon)
-                    .size(px(20.))
+                    .size(px(14.))
                     .flex_none()
                     .text_color(ink)
                     .debug_selector(move || format!("workspace-menu-icon-{}", label.english())),
@@ -454,7 +460,7 @@ impl SheprdWindow {
         .child(
             div()
                 .debug_selector(move || format!("workspace-menu-label-{}", label.english()))
-                .max_w_full()
+                .min_w_0()
                 .truncate()
                 .child(tile.caption()),
         )
@@ -483,11 +489,40 @@ impl SheprdWindow {
     ) -> Stateful<Div> {
         let theme = &self.theme;
         let selected = Some(action) == self.menu.workspace_selected;
+        let is_terminal_custom = matches!(action, WorkspaceMenuAction::CustomCommand(index)
+            if self
+                .config
+                .custom_commands
+                .get(index)
+                .is_some_and(crate::config::CustomCommand::is_terminal));
+        let (id, selector, spoken, text): (ElementId, String, String, String) = match action {
+            WorkspaceMenuAction::CustomCommand(index) => {
+                let name = self
+                    .config
+                    .custom_commands
+                    .get(index)
+                    .map(|cmd| cmd.name.clone())
+                    .unwrap_or_else(|| label.text());
+                (
+                    ("workspace-menu-custom-command", index).into(),
+                    format!("workspace-menu-custom-command-{index}"),
+                    name.clone(),
+                    name,
+                )
+            }
+            _ => (
+                label.id().into(),
+                format!("workspace-menu-{}", label.english()),
+                label.spoken(),
+                label.text(),
+            ),
+        };
+        let label_selector = format!("workspace-menu-label-{}", label.english());
         div()
-            .id(label.id())
-            .debug_selector(move || format!("workspace-menu-{}", label.english()))
+            .id(id)
+            .debug_selector(move || selector.clone())
             .role(Role::MenuItem)
-            .aria_label(label.spoken())
+            .aria_label(spoken)
             .when(selected, |row| row.aria_active_descendant())
             .mx(px(2.))
             .min_h(px(self.config.ui.line_height() + 12.))
@@ -499,9 +534,10 @@ impl SheprdWindow {
             .rounded(px(crate::config::corners::CONTROL))
             .when(selected, |row| row.bg(rgb(theme.active)))
             .on_hover(Self::workspace_hover(action, cx))
-            .child(leading_icon(
+            .child(leading_icon_for(
                 action,
                 label,
+                is_terminal_custom,
                 rgb(if selected {
                     theme.foreground
                 } else {
@@ -513,8 +549,67 @@ impl SheprdWindow {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .debug_selector(move || format!("workspace-menu-label-{}", label.english()))
-                    .child(label.text()),
+                    .debug_selector(move || label_selector.clone())
+                    .child(text),
+            )
+            .when_some(
+                match action {
+                    WorkspaceMenuAction::CustomCommand(index) if is_terminal_custom => {
+                        let name = self
+                            .config
+                            .custom_commands
+                            .get(index)
+                            .map(|cmd| cmd.name.clone())
+                            .unwrap_or_default();
+                        Some((index, name))
+                    }
+                    _ => None,
+                },
+                |row, (index, name)| {
+                    let color = rgb(if selected {
+                        theme.foreground
+                    } else {
+                        theme.muted
+                    });
+                    row.child(
+                        div()
+                            .id(("workspace-menu-custom-command-external", index))
+                            .debug_selector(move || {
+                                format!("workspace-menu-custom-command-external-{index}")
+                            })
+                            .role(Role::Button)
+                            .aria_label(fl!(
+                                "worktree-popover-custom-command-external",
+                                name = name
+                            ))
+                            .size(px(ICON_SLOT))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(px(crate::config::corners::CONTROL))
+                            .hover(|el| el.bg(rgb(theme.surface)))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation();
+                            })
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.run_custom_command(
+                                    index,
+                                    super::custom_commands::CustomCommandLaunch::ExternalTerminal,
+                                    window,
+                                    cx,
+                                );
+                            }))
+                            .child(
+                                svg()
+                                    .path("icons/external.svg")
+                                    .size(px(ICON_SIZE))
+                                    .flex_none()
+                                    .text_color(color),
+                            ),
+                    )
+                },
             )
             .on_click(cx.listener(move |this, _, window, cx| {
                 cx.stop_propagation();

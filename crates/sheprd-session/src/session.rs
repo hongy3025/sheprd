@@ -10,10 +10,14 @@ mod core;
 
 pub use core::CoreWorkspace;
 
+use serde::{Deserialize, Serialize};
 use sheprd_backend::AgentStatus;
 
 /// Who keeps a workspace, and so who carries out what is asked of it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum Keeper {
     /// The Herdr 1 daemon, which owns its workspaces, tabs, and panes.
     #[default]

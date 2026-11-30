@@ -136,17 +136,27 @@ keeps its name, a tab without an agent or a title keeps its number, and the
 rename and close dialogs keep the daemon's label. The phone keeps the
 daemon's label too.
 
-Normal launches restore the main windows left open at quit, including each
-window's size and screen position, using the current launch's connection options.
-Closing an individual window removes it from the saved set; closing the final
-main window retains its geometry for next time. Additional windows cascade from
-the last open main window. Fullscreen windows restore to their normal rectangle.
-Each window reopens on the display it was on; if that display is disconnected,
-it opens on the primary display, resized and moved to fit. Logs windows
-are not restored. Geometry is stored in `window-state.json` under
+Each Sheprd window has a stable logical ID independent of its native window
+instance. A Space belongs to one logical window; moving a primary Space moves
+its linked children as a group. New windows may be empty. Closing a window
+destroys its native instance but keeps its Space ownership, custom title, and
+geometry as a Closed record. Opening it again creates a new native instance
+with the same logical ID. Destroy is separate and requires confirmation; it
+returns the window's Spaces to Main before removing the record.
+
+Normal launches restore logical windows that were Open at quit, using the
+current launch's connection options. Closed records stay Closed; if no record
+was Open, Main is opened so the app has a window. Open windows restore their
+size and screen position. Additional windows cascade from the last open main
+window. Fullscreen windows restore to their normal rectangle. Each window
+reopens on the display it was on; if that display is disconnected, it opens on
+the primary display, resized and moved to fit. Logs windows are not restored.
+Geometry and logical ownership are stored in `window-state.json` under
 `$XDG_STATE_HOME/herdr/gpui`, or `~/.local/state/herdr/gpui` by default
 (`%LOCALAPPDATA%\herdr\gpui` on Windows when `HOME` is unset). Native
-test modes skip this state. Up to 64 main windows are restored.
+test modes skip this state. Up to 64 logical windows are stored. Destroying a
+native instance loses transient WebView JavaScript/history/scroll state and
+any active IME composition; those are not part of the persisted window record.
 
 The Rust GitHub updater verifies signed archive manifests and presents a shared
 GPUI panel through **app updates** in the sidebar menu or **Herdr > Check for

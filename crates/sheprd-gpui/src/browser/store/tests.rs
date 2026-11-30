@@ -8,6 +8,7 @@ mod move_workspace;
 mod orchestrator_tabs;
 mod ownership;
 mod px0;
+mod scope_migration;
 
 fn url(value: &str) -> Option<Location> {
     Some(Location::Web {

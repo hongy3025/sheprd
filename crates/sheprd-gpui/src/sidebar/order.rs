@@ -5,7 +5,7 @@
 use super::{
     Listed,
     agents::{groups::Groups, listed::listed_agents, panel_agents},
-    visible_workspace_entries,
+    visible_owned,
 };
 use crate::{SheprdWindow, controls::Command, state::LiveState};
 use sheprd_client::protocol::ClientShellSnapshot;
@@ -60,7 +60,7 @@ impl SheprdWindow {
                 sessions
                     .each()
                     .flat_map(|session| {
-                        visible_workspace_entries(&session.workspaces, collapsed)
+                        visible_owned(self, index, &session.workspaces, collapsed)
                             .into_iter()
                             .map(|(row, _, _)| (index, session.workspaces[row].id.clone()))
                             .collect::<Vec<_>>()
@@ -84,7 +84,17 @@ impl SheprdWindow {
                 .iter()
                 .filter_map(|(index, _)| self.listed_core_agents(*index))
                 .collect();
-            return listed_agents(lives, cores, self.agent_sort);
+            return listed_agents(lives, cores, self.agent_sort)
+                .into_iter()
+                .filter(|(index, agent)| {
+                    let keeper = if agent.is_core() {
+                        sheprd_session::Keeper::App
+                    } else {
+                        sheprd_session::Keeper::Herdr1
+                    };
+                    self.owns_space(*index, keeper, agent.workspace())
+                })
+                .collect();
         };
         let rows = panel_agents(lives, self.agent_sort);
         let hosts: Vec<_> = self.listed_hosts().collect();
@@ -100,6 +110,9 @@ impl SheprdWindow {
             .filter_map(|(index, agent)| {
                 let (_, snapshot) = hosts.iter().find(|(host, _)| *host == index)?;
                 Some((index, Listed::Herdr1 { agent, snapshot }))
+            })
+            .filter(|(index, agent)| {
+                self.owns_space(*index, sheprd_session::Keeper::Herdr1, agent.workspace())
             })
             .collect()
     }

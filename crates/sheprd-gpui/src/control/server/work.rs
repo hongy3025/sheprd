@@ -112,7 +112,7 @@ pub(super) fn find<'a, 'b>(
             if view
                 .endpoints
                 .get(index)
-                .is_none_or(|endpoint| crate::browser::scope(endpoint) != *scope)
+                .is_none_or(|endpoint| !crate::browser::scope_matches(endpoint, scope))
             {
                 return Err(not_found("The caller's host changed"));
             }
@@ -140,10 +140,10 @@ pub(super) fn find<'a, 'b>(
     .flatten();
     let (index, id) = focused_kept
         .or_else(|| {
-            target
-                .strictness()
-                .iter()
-                .find_map(|strict| view.control_target(&target, *strict))
+            target.strictness().iter().find_map(|strict| {
+                view.control_target(&target, *strict)
+                    .map(|(index, workspace, _)| (index, workspace))
+            })
         })
         .ok_or_else(|| match &caller.workspace_id {
             Some(id) => Response::error(

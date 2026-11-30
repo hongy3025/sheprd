@@ -37,7 +37,7 @@ impl Caller {
         let host = view
             .endpoints
             .iter()
-            .find(|endpoint| crate::browser::scope(endpoint) == tab.scope)?
+            .find(|endpoint| crate::browser::host_scope(endpoint).same_host(&tab.scope))?
             .saved_target()
             .clone();
         host.is_remote().then(|| Self {
@@ -52,7 +52,7 @@ impl Caller {
 
     fn current(&self, view: &SheprdWindow) -> bool {
         view.endpoints.iter().any(|endpoint| {
-            crate::browser::scope(endpoint) == self.feedback.scope
+            crate::browser::host_scope(endpoint).same_host(&self.feedback.scope)
                 && endpoint.saved_target() == &self.host
         }) && view
             .core_terminals

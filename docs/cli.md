@@ -61,7 +61,7 @@ Every command accepts:
 
 - `--json`: print one JSON document instead of text. Errors become
   `{"error": {"code", "message"}}` on standard output.
-- `--window ID`: act in that window (IDs come from `window list`). By default
+- `--window ID`: act in that native instance (runtime IDs come from `window list`). By default
   a command acts in the window showing the caller's workspace
   (`HERDR_WORKSPACE_ID`, which Herdr sets in every pane). In a Herdr 2
   (herdr-core) terminal the caller is that terminal (`HC_TERMINAL_ID`, which
@@ -99,10 +99,16 @@ Every command accepts:
 | --- | --- |
 | `status` | Whether the app runs, its version and control protocol, windows, and hosts |
 | `app focus\|hide\|quit` | Bring the app forward, hide it, or quit it (Herdr keeps running) |
-| `window [list]` | Windows with their IDs, size, workspace, and hosts |
+| `window [list]` | Logical windows with stable IDs, titles, Open/Closed state, and runtime IDs for open native instances |
 | `window alerts` | The alerts the window kept, newest first, including those held back by quiet hours; `run clear_all_notifications` empties them |
-| `window new [--session NAME]` | Another window, of your own Herdr session or a named local session |
-| `window focus ID` | Bring a window forward |
+| `window new [--session NAME]` | Another empty window, of your own Herdr session or a named local session |
+| `window open LOGICAL_ID` | Open and activate a Closed logical window |
+| `window close` | Close this native instance while preserving its logical window and Spaces |
+| `window destroy LOGICAL_ID` | Ask in Sheprd to destroy the logical window and return its Spaces to Main |
+| `window move-space PRIMARY --to LOGICAL_ID [--host HOST]` | Move a primary Space and its linked children to another logical window |
+| `window focus-space SPACE [--host HOST]` | Focus the Space in its owner, opening and activating that logical window |
+| `window rename TITLE` / `window rename --reset` | Set or reset this logical window's native title |
+| `window focus RUNTIME_ID` | Bring an open native window forward |
 | `window fullscreen [on\|off\|toggle]` | |
 | `window size [WIDTHxHEIGHT]` | Print or set the window's size; windows cannot be moved |
 | `window detach\|reconnect` | Detach from, or reconnect to, the selected host |
@@ -117,6 +123,30 @@ Every command accepts:
 | `run COMMAND` | Any app command by its `[keybindings]` name, as the palette runs it |
 | `commands` | The names `run` accepts (no app needed) |
 | `open DIR` | Open a folder as **Open Project** in the palette does, starting the app if needed (below) |
+
+Window IDs have two scopes. `window list` reports stable **logical IDs** for
+ownership and **runtime IDs** for currently open native instances; `--window`
+and `window focus RUNTIME_ID` always use runtime IDs. A Closed window retains
+its Spaces and custom title. `window open LOGICAL_ID` recreates and activates
+its native instance. `window close` destroys only the native instance.
+`window destroy` is different: it opens an app confirmation, and only after
+the user confirms does the record disappear and its Spaces return to Main.
+
+New windows may start empty. `window move-space PRIMARY --to LOGICAL_ID`
+moves only a primary Space; its linked children move with it. A linked child
+cannot be moved by itself. A Closed destination remains Closed. The source
+must be open so Sheprd can verify the current workspace group. `--host` is an
+endpoint ID from `host list` (use `local` for the local endpoint); it is needed
+when workspace IDs collide across routes. An ambiguous ID without a matching
+host is refused.
+
+`window focus-space SPACE` is explicit navigation: Sheprd selects the owning
+window, opens it if Closed, and activates that native window. By contrast, a
+passive focus change reported by Herdr selects the Space in Sheprd's owning
+window but does not raise or restore a native window. For `move-space` and
+`focus-space`, an explicit `--window` must name the Space's owner; mismatches
+are refused rather than redirected. `window rename` changes the native title
+of the window selected by normal `--window`/caller targeting.
 
 `open DIR` checks the folder where you run it and resolves it to an absolute,
 canonical path. A path that does not exist exits 5; a file, or a folder in a

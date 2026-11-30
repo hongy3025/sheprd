@@ -25,7 +25,7 @@ fn a_pane_command_goes_to_the_kept_workspaces_shown_pane(cx: &mut gpui::TestAppC
                 .open_kept_workspace(None, Path::new("/src/api"), location, window, cx)
                 .unwrap();
             view.sync_core_views(cx);
-            let scope = crate::browser::scope(&view.endpoints[0]);
+            let scope = crate::browser::core_scope(&view.endpoints[0]);
             let tab = cx
                 .global::<Store>()
                 .in_workspace(&scope, &workspace)
@@ -61,7 +61,7 @@ fn without_a_herdr_2_pane_a_pane_command_stops_at_the_kept_workspace(
     // A kept workspace with nothing shown in front: Herdr 1 never hears it.
     cx.update(|_, cx| {
         view.update(cx, |view, cx| {
-            let scope = crate::browser::scope(&view.endpoints[0]);
+            let scope = crate::browser::core_scope(&view.endpoints[0]);
             let id = Store::update(cx, |store| store.keep_workspace(&scope, "empty", "", false))
                 .unwrap();
             view.refresh_core_session(cx);

@@ -176,9 +176,8 @@ pub(super) struct Endpoint {
     /// [`Self::reload_config`]. It outlives a reconnection, since a dropped
     /// link can come back to the same daemon process.
     config_reload_pending: bool,
-    /// A focus asked for on this host since the window last looked; see
-    /// [`SheprdWindow::follow_focus`].
-    focus_requested: bool,
+    /// A passive Herdr focus waiting to be routed to the Space's owner.
+    focus_requested: Option<crate::window_ownership::SpaceKey>,
     /// When the window last stopped showing this host.
     left_at: Option<Instant>,
     sounds: crate::sound::Policy,
@@ -253,7 +252,7 @@ impl Endpoint {
             detached: false,
             initial_surface: false,
             config_reload_pending: false,
-            focus_requested: false,
+            focus_requested: None,
             left_at: None,
             sounds: Default::default(),
         }
@@ -271,7 +270,7 @@ impl Endpoint {
         self.toasts.entries.clear();
         self.connection.detach(false);
         self.initial_surface = false;
-        self.focus_requested = false;
+        self.focus_requested = None;
         self.online_since = None;
         self.generation += 1;
         self.live = self.connection.take_update().unwrap_or_default();
@@ -770,7 +769,7 @@ impl SheprdWindow {
                     && !self.endpoints[self.selected_endpoint].live.supports_surface))
     }
 
-    fn switch_endpoint(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+    pub(super) fn switch_endpoint(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
         let Some(index) = self.endpoints.iter().position(|e| e.id == id && e.enabled) else {
             return false;
         };
@@ -886,13 +885,17 @@ impl SheprdWindow {
     }
 
     pub(crate) fn surface_activation_ready(&self) -> bool {
-        self.endpoints[self.selected_endpoint]
-            .connection
-            .handle
-            .is_some()
+        self.surface_ready_for_owner()
+            && self.endpoints[self.selected_endpoint]
+                .connection
+                .handle
+                .is_some()
             && self.endpoints[self.selected_endpoint].surface_requested()
             && self.pending_releases.is_empty()
-            && self.live.surface_ready()
+    }
+
+    pub(super) fn surface_ready_for_owner(&self) -> bool {
+        self.surface_owner_allowed() && self.live.surface_ready()
     }
 }
 

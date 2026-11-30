@@ -149,7 +149,7 @@ impl SheprdWindow {
             return;
         }
         let return_focus = window.focused(cx);
-        let mut menus: Vec<_> = super::menus(&self.config)
+        let mut menus: Vec<_> = super::menus_for_window(&self.config, cx)
             .into_iter()
             .map(Menu::owned)
             .collect();

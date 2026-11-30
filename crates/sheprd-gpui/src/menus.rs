@@ -4,6 +4,7 @@
 // i18n: migrated
 
 pub(crate) mod in_window;
+pub(crate) mod window_directory;
 
 use crate::i18n::fl;
 use crate::{
@@ -38,11 +39,49 @@ impl gpui::Global for HostMenus {}
 
 /// The menu bar for the latest config: its layouts checked.
 pub(crate) fn bar(cx: &App) -> Vec<Menu> {
-    cx.try_global::<crate::app::InitialAppearance>()
-        .map_or_else(
-            || menus(&Config::default()),
-            |appearance| menus(&appearance.config),
-        )
+    match cx.try_global::<crate::app::InitialAppearance>() {
+        Some(appearance) => menus_for_window(&appearance.config, cx),
+        None => menus_for_window(&Config::default(), cx),
+    }
+}
+
+/// The same menu tree as the native bar, with its logical Window directory
+/// read from the app's persistent state.
+pub(crate) fn menus_for_window(config: &Config, cx: &App) -> Vec<Menu> {
+    let mut menus = menus(config);
+    let entries = window_directory::menu_items(cx);
+    if entries.is_empty() {
+        return menus;
+    }
+    let Some(window_menu) = menus
+        .iter_mut()
+        .find(|menu| menu.name == fl!("menus-window"))
+    else {
+        return menus;
+    };
+    let after_new_window = window_menu
+        .items
+        .iter()
+        .position(|item| {
+            matches!(
+                item,
+                MenuItem::Action { action, .. }
+                    if action.partial_eq(&RunCommand {
+                        command: Command::NewWindow,
+                    })
+            )
+        })
+        .map_or(window_menu.items.len(), |index| index + 1);
+    let mut inserted = Vec::with_capacity(entries.len() + 2);
+    inserted.push(MenuItem::separator());
+    inserted.extend(entries);
+    if after_new_window < window_menu.items.len() {
+        inserted.push(MenuItem::separator());
+    }
+    window_menu
+        .items
+        .splice(after_new_window..after_new_window, inserted);
+    menus
 }
 
 /// Installs the menu bar, checking the layout the latest config picked.
@@ -424,6 +463,14 @@ pub(crate) fn menus(config: &Config) -> Vec<Menu> {
                     RunCommand {
                         command: Command::CycleWindows,
                     },
+                ),
+                MenuItem::action(
+                    fl!("menus-rename-window"),
+                    crate::actions::RenameCurrentWindow,
+                ),
+                MenuItem::action(
+                    fl!("menus-delete-window"),
+                    crate::actions::DeleteCurrentWindow,
                 ),
                 MenuItem::action(
                     fl!("menus-close-window"),

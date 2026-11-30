@@ -3,7 +3,7 @@
 //! caches only.
 
 use super::{
-    DEVICE_FOOTER_HEIGHT, HOST_ARROW_WIDTH, STATUS_WIDTH, SidebarDrag,
+    HOST_ARROW_WIDTH, STATUS_WIDTH,
     agents::Indicators,
     agents::groups::agents_group,
     agents_sort,
@@ -13,7 +13,7 @@ use super::{
     row::{RowIcon, RowLift, RowTree},
     scaled, sidebar_width, sticky,
     tokens::{self, SpaceContext},
-    visible_workspace_entries, wash,
+    visible_owned, wash,
     workspaces::{displayed_workspace_status, workspace_badge, workspace_label, workspace_note},
 };
 use crate::direction::Logical;
@@ -26,6 +26,7 @@ use gpui::{prelude::*, *};
 
 mod agent_rows;
 mod device_tree;
+mod drag_capture;
 mod edges;
 mod fold_hosts;
 mod header;
@@ -151,6 +152,13 @@ impl SheprdWindow {
             },
             ..look
         };
+        let cross_window_preview = cx
+            .try_global::<reorder::CrossWindowDropPreview>()
+            .filter(|preview| {
+                preview.target_window.is_some() && preview.target_window == self.logical_window_id
+            })
+            .cloned();
+        let mut preview_rendered = false;
         for (endpoint_index, endpoint) in self.displayed_devices() {
             if !self.device_visible(&endpoint.id)
                 || (devices && !self.device_listed(endpoint_index, &query))
@@ -237,7 +245,7 @@ impl SheprdWindow {
                     .then(|| crate::session_model::Sessions::front_of(keeper, session, kept_front))
                     .flatten();
                 let workspaces = &session.workspaces;
-                let entries = visible_workspace_entries(workspaces, collapsed_repos);
+                let entries = visible_owned(self, endpoint_index, workspaces, collapsed_repos);
                 let drag = self.workspace_drag.as_ref().filter(|drag| {
                     selected && drag.keeper == keeper && drag.previewing(workspaces)
                 });
@@ -657,11 +665,27 @@ impl SheprdWindow {
                     };
                 }
             }
+            if !preview_rendered
+                && !(multi && endpoint.collapsed)
+                && let Some(preview) = cross_window_preview
+                    .as_ref()
+                    .filter(|preview| preview.endpoint_id == endpoint_id)
+            {
+                spaces = spaces.child(cross_window_drop_preview_row(
+                    preview, content_x, font.size, theme, look,
+                ));
+                preview_rendered = true;
+            }
             // Agent rows come after every host: the panel interleaves them.
             // Only a host the panel lists can make the view a filtered one.
             if self.config.show_agents && endpoint.enabled {
                 filtered |= snapshot.is_some_and(|snapshot| snapshot.agent_view_label.is_some());
             }
+        }
+        if !preview_rendered && let Some(preview) = cross_window_preview.as_ref() {
+            spaces = spaces.child(cross_window_drop_preview_row(
+                preview, content_x, font.size, theme, look,
+            ));
         }
         if agents_panel {
             (agents, agent_count, highlighted[1]) =
@@ -901,98 +925,54 @@ impl SheprdWindow {
                 }
             })
             .child(self.sidebar_width_edge(width, cx))
-            .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, _, window, _| {
-                        // Capture globally so dragging continues outside the narrow divider,
-                        // and terminal handlers never receive the resize gesture's release.
-                        let moving = view.clone();
-                        let device_drop = device_plan.map(|plan| plan.drop);
-                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                            if phase == DispatchPhase::Capture {
-                                let _ = moving.update(cx, |this, cx| {
-                                    let scroll = this.sidebar_scroll[0].clone();
-                                    if this.move_workspace_drag(
-                                        event.position,
-                                        event.pressed_button == Some(MouseButton::Left),
-                                        |lift| {
-                                            reorder::resolve(
-                                                &drop_rows,
-                                                &drop_requests,
-                                                drop_dragged,
-                                                &scroll,
-                                                lift,
-                                            )
-                                        },
-                                        cx,
-                                    ) || this.move_device_drag(
-                                        event.position,
-                                        event.pressed_button == Some(MouseButton::Left),
-                                        device_drop.as_ref(),
-                                        cx,
-                                    ) {
-                                        cx.stop_propagation();
-                                    } else if let Some(drag) = this.sidebar_drag {
-                                        match drag {
-                                            SidebarDrag::Width { start, width } => {
-                                                this.sidebar_width = Some(sidebar_width(
-                                                    // The edge is on the sidebar's end.
-                                                    Some(
-                                                        width
-                                                            + crate::direction::toward_end(
-                                                                f32::from(event.position.x) - start,
-                                                            ),
-                                                    ),
-                                                    f32::from(window.viewport_size().width),
-                                                ));
-                                            }
-                                            SidebarDrag::Split => {
-                                                let footer = if this.device_footer_shown() {
-                                                    DEVICE_FOOTER_HEIGHT
-                                                } else {
-                                                    0.
-                                                };
-                                                let height =
-                                                    (f32::from(bounds.size.height) - 6. - footer)
-                                                        .max(1.);
-                                                this.sidebar_split = Some(
-                                                    ((f32::from(
-                                                        event.position.y - bounds.origin.y,
-                                                    ) - 3.)
-                                                        / height)
-                                                        .clamp(0.1, 0.9),
-                                                );
-                                            }
-                                        }
-                                        cx.stop_propagation();
-                                        cx.notify();
-                                    }
-                                });
-                            }
-                        });
-                        let released = view.clone();
-                        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-                            if phase == DispatchPhase::Capture && event.button == MouseButton::Left
-                            {
-                                let _ = released.update(cx, |this, cx| {
-                                    // A lifted row's release is its drop, not a click.
-                                    if this.release_workspace_drag(cx)
-                                        || this.release_device_drag(cx)
-                                    {
-                                        cx.stop_propagation();
-                                    } else if this.sidebar_drag.take().is_some() {
-                                        this.save_chrome();
-                                        cx.stop_propagation();
-                                        cx.notify();
-                                    }
-                                });
-                            }
-                        });
-                    },
-                )
-                .absolute()
-                .size_full(),
-            )
+            .child(drag_capture::sidebar_drag_capture(
+                view,
+                device_plan.map(|plan| plan.drop),
+                drop_rows,
+                drop_requests,
+                drop_dragged,
+            ))
     }
+}
+
+fn cross_window_drop_preview_row(
+    preview: &reorder::CrossWindowDropPreview,
+    content_x: f32,
+    font_size: f32,
+    theme: &crate::config::Theme,
+    look: layout::SidebarLook,
+) -> impl IntoElement {
+    let accent = theme.primary();
+    let label = if preview.child_count > 0 {
+        format!("{} (+{})", preview.label, preview.child_count)
+    } else {
+        preview.label.clone()
+    };
+    div()
+        .id("cross-window-drop-preview")
+        .debug_selector(|| "cross-window-drop-preview".into())
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(look.density.gap()))
+        .mx(px(content_x))
+        .my(px(2.))
+        .px(px(look.density.gap()))
+        .py(px(3.))
+        .rounded(px(4.))
+        .bg(rgba((accent << 8) | 0x22))
+        .border_1()
+        .border_color(rgba((accent << 8) | 0x80))
+        .text_size(px(font_size))
+        .text_color(rgb(accent))
+        .font_weight(FontWeight::MEDIUM)
+        .child(
+            div()
+                .w(px(6.))
+                .h(px(6.))
+                .flex_none()
+                .rounded_full()
+                .bg(rgb(accent)),
+        )
+        .child(div().flex_1().min_w_0().truncate().child(label))
 }

@@ -18,6 +18,7 @@ pub(super) enum Section {
     Code,
     Notifications,
     TextShortcuts,
+    CustomCommands,
     Integrations,
     Plugins,
     #[cfg(feature = "cloud")]
@@ -83,6 +84,7 @@ impl Section {
         Self::Code,
         Self::Notifications,
         Self::TextShortcuts,
+        Self::CustomCommands,
         Self::Integrations,
         Self::Plugins,
         #[cfg(feature = "cloud")]
@@ -109,6 +111,7 @@ impl Section {
             Self::Code => "settings-section-code",
             Self::Notifications => "settings-section-notifications",
             Self::TextShortcuts => "settings-text-shortcuts-section",
+            Self::CustomCommands => "settings-custom-commands-section",
             Self::Integrations => "settings-section-integrations",
             Self::Plugins => "settings-section-plugins",
             #[cfg(feature = "cloud")]
@@ -130,6 +133,7 @@ impl Section {
             Self::Integrations => "settings-lead-integrations",
             Self::Plugins => "settings-lead-plugins",
             Self::TextShortcuts => "settings-text-shortcuts-lead",
+            Self::CustomCommands => "settings-custom-commands-lead",
             #[cfg(feature = "cloud")]
             Self::CloudDevices => "settings-lead-cloud-devices",
             Self::RemoteControl => "settings-lead-remote-control",
@@ -150,9 +154,11 @@ impl Section {
             | Self::Fonts
             | Self::StatusBar
             | Self::Chat => Some(Group::Appearance),
-            Self::Tabs | Self::Code | Self::Notifications | Self::TextShortcuts => {
-                Some(Group::Behaviour)
-            }
+            Self::Tabs
+            | Self::Code
+            | Self::Notifications
+            | Self::TextShortcuts
+            | Self::CustomCommands => Some(Group::Behaviour),
             Self::Integrations | Self::Plugins => Some(Group::Connect),
             #[cfg(feature = "cloud")]
             Self::CloudDevices => Some(Group::Connect),
@@ -174,6 +180,7 @@ impl Section {
             Self::Code => "icons/vscode.svg",
             Self::Notifications => "icons/bell.svg",
             Self::TextShortcuts => "icons/note.svg",
+            Self::CustomCommands => "icons/play.svg",
             Self::Integrations => "icons/agent-generic.svg",
             Self::Plugins => "icons/plug.svg",
             #[cfg(feature = "cloud")]

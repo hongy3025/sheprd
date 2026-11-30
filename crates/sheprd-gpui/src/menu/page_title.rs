@@ -19,6 +19,7 @@ impl Page {
             | Self::Menu
             | Self::Pane
             | Self::Tab
+            | Self::MoveWindow
             | Self::Workspace => Role::Menu,
             _ => Role::Dialog,
         }
@@ -78,6 +79,7 @@ impl Page {
             Self::Menu => fl!("menu-page-menu"),
             Self::MovePane => fl!("menu-page-move-pane"),
             Self::MoveTab => fl!("menu-page-move-tab"),
+            Self::MoveWindow => fl!("menu-page-move-window"),
             Self::OpenCheckout => fl!("menu-page-open-checkout"),
             Self::OpenLink => fl!("menu-page-open-link"),
             Self::OverviewReply => fl!("overview-reply"),
@@ -104,6 +106,8 @@ impl Page {
             Self::Themes => fl!("menu-page-themes"),
             Self::Usage(provider) => fl!("menu-page-usage", provider = provider.name()),
             Self::VersionMismatch => fl!("menu-page-version-mismatch"),
+            Self::WindowDestroy => fl!("window-destroy-title"),
+            Self::WindowRename => fl!("window-rename-title"),
             Self::Workspace => fl!("menu-page-workspace"),
             Self::WorktreeScript => fl!("menu-page-trust-worktree-script"),
         })

@@ -26,7 +26,9 @@ impl SheprdWindow {
     /// keeps `workspace` there, whichever host it shows.
     fn phone_kept(&self, workspace: &str, cx: &Context<Self>) -> Option<(usize, Scope)> {
         let index = self.core_host()?;
-        let scope = crate::browser::scope(&self.endpoints[index]);
+        let scope =
+            crate::browser::workspace_scope(&self.endpoints[index], sheprd_session::Keeper::App)
+                .ok()?;
         cx.try_global::<crate::browser::Store>()
             .is_some_and(|store| store.kept_workspace(&scope, workspace).is_some())
             .then_some((index, scope))

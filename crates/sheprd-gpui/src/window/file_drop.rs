@@ -114,7 +114,7 @@ impl SheprdWindow {
     /// pointer in the frame the user sees, or, in a gap with no frame, the
     /// drop point for the frame that closes it.
     fn held_drop_at(&self, position: Point<Pixels>) -> Option<DropAt> {
-        if self.live.surface.is_some() {
+        if self.surface_owner_allowed() && self.live.surface.is_some() {
             return self.pane_under_drop(position).map(DropAt::Pane);
         }
         (self.menu.page.is_none()
@@ -266,6 +266,7 @@ impl SheprdWindow {
     /// input or not.
     fn pane_under_drop(&self, position: Point<Pixels>) -> Option<InputTarget> {
         if self.menu.page.is_some()
+            || !self.surface_owner_allowed()
             || !self.live.status.is_connected()
             || !self.bounds.contains(&position)
         {

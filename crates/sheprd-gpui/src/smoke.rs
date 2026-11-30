@@ -39,6 +39,9 @@ mod bidi;
 mod sidebar_fixture;
 pub use sidebar_fixture::start_sidebar;
 
+#[path = "smoke_space_windows.rs"]
+mod space_windows;
+
 #[path = "smoke_notifications.rs"]
 mod notifications;
 use notifications::start_notifications;
@@ -577,21 +580,14 @@ async fn second_window(first: WindowHandle<SheprdWindow>, cx: &mut AsyncApp) -> 
     let (live, local_error) = observe(first, cx, false)?;
     let (boot, first_workspace) =
         healthy(&live, local_error.as_deref())?.context("first window is not ready")?;
-    let elsewhere = live
-        .snapshot
-        .as_ref()
-        .context("missing first snapshot")?
-        .workspaces
-        .iter()
-        .map(|workspace| workspace.workspace_id.clone())
-        .find(|id| *id != first_workspace)
-        .context("the daemon has only one workspace to show")?;
     let second = cx
         .update(|cx| open_window(target, updater::Updater::secondary(), cx, false))
         .context("opening a second window")?;
     if AnyWindowHandle::from(second) == AnyWindowHandle::from(first) {
         bail!("the second window replaced the first");
     }
+    let (second, elsewhere) =
+        space_windows::move_primary_to_empty_window(first, second, &first_workspace, cx).await?;
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut navigated = false;
     loop {
