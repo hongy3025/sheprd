@@ -249,11 +249,6 @@ pub(crate) fn menus(config: &Config) -> Vec<Menu> {
                         command: Command::ReopenClosedTab,
                     },
                 ),
-                MenuItem::separator(),
-                MenuItem::action(
-                    fl!("menus-rename-window"),
-                    crate::actions::RenameCurrentWindow,
-                ),
             ],
         },
         // OS actions also route these items to native text fields, such as
@@ -468,6 +463,14 @@ pub(crate) fn menus(config: &Config) -> Vec<Menu> {
                     RunCommand {
                         command: Command::CycleWindows,
                     },
+                ),
+                MenuItem::action(
+                    fl!("menus-rename-window"),
+                    crate::actions::RenameCurrentWindow,
+                ),
+                MenuItem::action(
+                    fl!("menus-delete-window"),
+                    crate::actions::DeleteCurrentWindow,
                 ),
                 MenuItem::action(
                     fl!("menus-close-window"),

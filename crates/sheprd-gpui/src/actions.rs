@@ -16,6 +16,7 @@ actions!(
         ShowAll,
         Minimize,
         RenameCurrentWindow,
+        DeleteCurrentWindow,
         ZoomWindow,
         PlaySound,
         RingBellPreview,

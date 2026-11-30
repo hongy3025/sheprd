@@ -86,14 +86,43 @@ fn window_menu_lists_every_logical_record_in_id_order_with_open_state(
                 .partial_eq(&crate::actions::ActivateLogicalWindow { id: second })
         );
 
+        assert!(window.items.iter().any(|item| match item {
+            MenuItem::Action { action, .. } =>
+                action.partial_eq(&crate::actions::RenameCurrentWindow),
+            _ => false,
+        }));
+        assert!(window.items.iter().any(|item| match item {
+            MenuItem::Action { action, .. } =>
+                action.partial_eq(&crate::actions::DeleteCurrentWindow),
+            _ => false,
+        }));
+
         let file = bar(cx)
             .into_iter()
             .find(|menu| menu.name.as_ref() == "File")
             .unwrap();
-        assert!(file.items.iter().any(|item| match item {
+        assert!(!file.items.iter().any(|item| match item {
             MenuItem::Action { action, .. } =>
                 action.partial_eq(&crate::actions::RenameCurrentWindow),
             _ => false,
         }));
     });
+}
+
+#[gpui::test]
+fn activating_closed_window_from_borrowed_window_does_not_panic(cx: &mut gpui::TestAppContext) {
+    let (view, cx) = cx.add_window_view(crate::sidebar::layout_tests::fixture_window);
+    let closed_id = cx.update(|_, cx| {
+        WindowState::default().install(cx);
+        crate::app::register_window_actions(cx);
+        closed_window("Closed", cx)
+    });
+    view.update_in(cx, |_, window, cx| {
+        window.dispatch_action(
+            Box::new(crate::actions::ActivateLogicalWindow { id: closed_id }),
+            cx,
+        );
+        window.dispatch_action(Box::new(crate::actions::RenameCurrentWindow), cx);
+    });
+    cx.run_until_parked();
 }

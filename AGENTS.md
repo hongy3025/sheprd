@@ -16,6 +16,9 @@ Engineering guidance for agents working in this repository. Read this alongside
 - On Windows, when the user asks to build a release version (发布版 / portable),
   default to running `build-portable.cmd` (pass `--build` when binaries need to
   be compiled) to build and output to `dist\sheprd-portable`.
+- On Windows, after completing any code change to `sheprd-gpui`, always build
+  the debug `sheprd.exe` (`cargo build -p sheprd-gpui --bin sheprd`) so
+  `launch-portable-debug.cmd` runs the latest build.
 
 ## Architecture
 

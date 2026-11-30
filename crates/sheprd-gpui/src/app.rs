@@ -308,40 +308,68 @@ pub(crate) fn install_services(personal: bool, cx: &mut App) {
         menus::install(cx);
         cx.refresh_windows();
     });
-    cx.on_action(|action: &crate::actions::ActivateLogicalWindow, cx| {
-        if let Err(error) = crate::window::ownership::activate_window_record(action.id, cx) {
-            tracing::warn!(%error, "Cannot activate logical window");
-        }
-    });
-    cx.on_action(|action: &crate::actions::RenameLogicalWindow, cx| {
-        crate::window::rename::begin_rename_record(action.id, cx);
-    });
-    cx.on_action(|_: &crate::actions::RenameCurrentWindow, cx| {
-        let active_id = cx.active_window().map(|window| window.window_id());
-        let logical_id = cx.try_global::<crate::window_state::WindowState>().and_then(|state| {
-            active_id
-                .and_then(|id| state.logical_id_for(id))
-                .or_else(|| {
-                    crate::window::main_window::MainWindow::all(cx)
-                        .into_iter()
-                        .next()
-                        .and_then(|win| state.logical_id_for(win.window_id()))
-                })
-        });
-        if let Some(id) = logical_id {
-            crate::window::rename::begin_rename_record(id, cx);
-        }
-    });
-    cx.on_action(|action: &crate::actions::ResetLogicalWindowTitle, cx| {
-        if let Err(error) = crate::window::rename::reset_window_title(action.id, cx) {
-            tracing::warn!(%error, "Cannot reset logical window title");
-        }
-    });
-    cx.on_action(|action: &crate::actions::DestroyLogicalWindow, cx| {
-        crate::window::rename::begin_destroy_record(action.id, cx);
-    });
+    register_window_actions(cx);
     bind_keys(cx);
     menus::install(cx);
+}
+
+pub(crate) fn register_window_actions(cx: &mut App) {
+    cx.on_action(|action: &crate::actions::ActivateLogicalWindow, cx| {
+        let id = action.id;
+        cx.defer(move |cx| {
+            if let Err(error) = crate::window::ownership::activate_window_record(id, cx) {
+                tracing::warn!(%error, "Cannot activate logical window");
+            }
+        });
+    });
+    cx.on_action(|action: &crate::actions::RenameLogicalWindow, cx| {
+        let id = action.id;
+        cx.defer(move |cx| {
+            crate::window::rename::begin_rename_record(id, cx);
+        });
+    });
+    cx.on_action(|_: &crate::actions::RenameCurrentWindow, cx| {
+        cx.defer(|cx| {
+            if let Some(id) = active_logical_window_id(cx) {
+                crate::window::rename::begin_rename_record(id, cx);
+            }
+        });
+    });
+    cx.on_action(|_: &crate::actions::DeleteCurrentWindow, cx| {
+        cx.defer(|cx| {
+            if let Some(id) = active_logical_window_id(cx) {
+                crate::window::rename::begin_destroy_record(id, cx);
+            }
+        });
+    });
+    cx.on_action(|action: &crate::actions::ResetLogicalWindowTitle, cx| {
+        let id = action.id;
+        cx.defer(move |cx| {
+            if let Err(error) = crate::window::rename::reset_window_title(id, cx) {
+                tracing::warn!(%error, "Cannot reset logical window title");
+            }
+        });
+    });
+    cx.on_action(|action: &crate::actions::DestroyLogicalWindow, cx| {
+        let id = action.id;
+        cx.defer(move |cx| {
+            crate::window::rename::begin_destroy_record(id, cx);
+        });
+    });
+}
+
+fn active_logical_window_id(cx: &App) -> Option<crate::window_ownership::LogicalWindowId> {
+    let active_id = cx.active_window().map(|window| window.window_id());
+    cx.try_global::<crate::window_state::WindowState>().and_then(|state| {
+        active_id
+            .and_then(|id| state.logical_id_for(id))
+            .or_else(|| {
+                crate::window::main_window::MainWindow::all(cx)
+                    .into_iter()
+                    .next()
+                    .and_then(|win| state.logical_id_for(win.window_id()))
+            })
+    })
 }
 
 /// The app's one sound worker. Each window holds its own connection and the

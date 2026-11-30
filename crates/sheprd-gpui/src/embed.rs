@@ -134,9 +134,9 @@ fn forward_menu_actions(
         });
     }
     use crate::actions::{
-        ActivateLogicalWindow, DestroyLogicalWindow, RenameCurrentWindow, RenameLogicalWindow,
-        ResetLogicalWindowTitle, RingBellPreview, SetChatLayout, SetLayout, SetTabLayout,
-        ShowSystemNotificationPreview, ShowToastPreview, ShowUpdateDownloadPreview,
+        ActivateLogicalWindow, DeleteCurrentWindow, DestroyLogicalWindow, RenameCurrentWindow,
+        RenameLogicalWindow, ResetLogicalWindowTitle, RingBellPreview, SetChatLayout, SetLayout,
+        SetTabLayout, ShowSystemNotificationPreview, ShowToastPreview, ShowUpdateDownloadPreview,
         ShowUpdateHomebrewPreview,
     };
     use crate::{
@@ -146,6 +146,7 @@ fn forward_menu_actions(
     // keep-sorted start
     forward::<ActivateLogicalWindow>(view.clone(), handle, cx);
     forward::<CheckForUpdates>(view.clone(), handle, cx);
+    forward::<DeleteCurrentWindow>(view.clone(), handle, cx);
     forward::<DestroyLogicalWindow>(view.clone(), handle, cx);
     forward::<Minimize>(view.clone(), handle, cx);
     forward::<PlaySound>(view.clone(), handle, cx);

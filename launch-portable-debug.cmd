@@ -18,13 +18,15 @@ for %%D in (state config data cache roaming local) do (
     )
 )
 
+set "WIN_APPS="
+if defined LOCALAPPDATA set "WIN_APPS=%LOCALAPPDATA%\Microsoft\WindowsApps;"
 set "XDG_STATE_HOME=%DATA_DIR%\state"
 set "XDG_CONFIG_HOME=%DATA_DIR%\config"
 set "XDG_DATA_HOME=%DATA_DIR%\data"
 set "XDG_CACHE_HOME=%DATA_DIR%\cache"
 set "APPDATA=%DATA_DIR%\roaming"
 set "LOCALAPPDATA=%DATA_DIR%\local"
-set "PATH=%BUNDLE_DIR%;D:\AI\herdr\dist\windows;%PATH%"
+set "PATH=%BUNDLE_DIR%;%WIN_APPS%D:\AI\herdr\dist\windows;%PATH%"
 
 if exist "%BUNDLE_DIR%\herdr.exe" (
     "%BUNDLE_DIR%\herdr.exe" status server 2>nul | findstr /C:"status: running" >nul
