@@ -15,6 +15,10 @@ use gpui::{prelude::*, *};
 
 #[derive(Clone)]
 pub(crate) enum WindowDialog {
+    Create {
+        input: Entity<SearchInput>,
+        invalid: bool,
+    },
     Rename {
         id: LogicalWindowId,
         input: Entity<SearchInput>,
@@ -37,6 +41,21 @@ fn dialog_host(cx: &App) -> Option<MainWindow> {
         return Some(windows.swap_remove(index));
     }
     windows.into_iter().next()
+}
+
+pub(crate) fn begin_create_window(cx: &mut App) -> bool {
+    let Some(host) = dialog_host(cx) else {
+        return false;
+    };
+    match host.update(cx, |view, window, cx| {
+        view.open_create_window_dialog(window, cx)
+    }) {
+        Ok(opened) => opened,
+        Err(error) => {
+            tracing::warn!(%error, "Cannot open create window dialog");
+            false
+        }
+    }
 }
 
 pub(crate) fn begin_rename_record(id: LogicalWindowId, cx: &mut App) {
@@ -209,43 +228,93 @@ pub(crate) fn reset_window_title(id: LogicalWindowId, cx: &mut App) -> Result<()
     Ok(())
 }
 
+fn title_input_body(
+    selector: &'static str,
+    description: String,
+    input: Entity<SearchInput>,
+    invalid: bool,
+    theme: &crate::config::Theme,
+) -> Div {
+    div()
+        .debug_selector(move || selector.into())
+        .p(px(16.))
+        .flex()
+        .flex_col()
+        .gap(px(12.))
+        .child(description)
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .child(fl!("window-rename-name"))
+                .child(input),
+        )
+        .when(invalid, |body| {
+            body.child(
+                div()
+                    .text_color(crate::menu::danger(theme))
+                    .child(fl!("window-rename-invalid", max = MAX_CUSTOM_TITLE_BYTES)),
+            )
+        })
+}
+
 impl SheprdWindow {
+    pub(crate) fn open_create_window_dialog(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.open_menu(window, cx) {
+            return false;
+        }
+        let input = cx.new(SearchInput::new);
+        let font = self.config.ui.clone();
+        let theme = self.theme.clone();
+        input.update(cx, |input, cx| {
+            input.set_appearance(font, theme, cx);
+            input.set_placeholder_with(|| fl!("window-rename-placeholder"), cx);
+        });
+        let focus = input.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        self.menu.window_dialog = Some(WindowDialog::Create {
+            input,
+            invalid: false,
+        });
+        self.menu.page = Some(Page::WindowCreate);
+        cx.notify();
+        true
+    }
+
     pub(crate) fn window_dialog_page(&self, cx: &mut Context<Self>) -> Option<Div> {
         let dialog = self.menu.window_dialog.clone()?;
         if !matches!(
             self.menu.page,
-            Some(Page::WindowRename | Page::WindowDestroy)
+            Some(Page::WindowCreate | Page::WindowRename | Page::WindowDestroy)
         ) {
             return None;
         }
         let theme = &self.theme;
         let title = match &dialog {
+            WindowDialog::Create { .. } => fl!("window-create-title"),
             WindowDialog::Rename { .. } => fl!("window-rename-title"),
             WindowDialog::Destroy { .. } => fl!("window-destroy-title"),
         };
         let body = match dialog.clone() {
-            WindowDialog::Rename { input, invalid, .. } => div()
-                .debug_selector(|| "window-rename-body".into())
-                .p(px(16.))
-                .flex()
-                .flex_col()
-                .gap(px(12.))
-                .child(fl!("window-rename-description"))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(6.))
-                        .child(fl!("window-rename-name"))
-                        .child(input),
-                )
-                .when(invalid, |body| {
-                    body.child(
-                        div()
-                            .text_color(crate::menu::danger(theme))
-                            .child(fl!("window-rename-invalid", max = MAX_CUSTOM_TITLE_BYTES)),
-                    )
-                }),
+            WindowDialog::Create { input, invalid } => title_input_body(
+                "window-create-body",
+                fl!("window-create-description"),
+                input,
+                invalid,
+                theme,
+            ),
+            WindowDialog::Rename { input, invalid, .. } => title_input_body(
+                "window-rename-body",
+                fl!("window-rename-description"),
+                input,
+                invalid,
+                theme,
+            ),
             WindowDialog::Destroy { id, spaces, failed } => div()
                 .debug_selector(|| "window-destroy-body".into())
                 .p(px(16.))
@@ -265,7 +334,11 @@ impl SheprdWindow {
                     )
                 }),
         };
-        let rename = matches!(dialog, WindowDialog::Rename { .. });
+        let confirm_label = match dialog {
+            WindowDialog::Create { .. } => fl!("window-create-confirm"),
+            WindowDialog::Rename { .. } => fl!("window-rename-save"),
+            WindowDialog::Destroy { .. } => fl!("window-destroy-confirm"),
+        };
         let footer = div()
             .debug_selector(|| "window-dialog-footer".into())
             .flex_none()
@@ -297,21 +370,10 @@ impl SheprdWindow {
                     .rounded(px(crate::config::corners::CONTROL))
                     .cursor_pointer()
                     .bg(rgb(theme.active))
-                    .child(if rename {
-                        fl!("window-rename-save")
-                    } else {
-                        fl!("window-destroy-confirm")
-                    })
+                    .child(confirm_label)
                     .on_click(cx.listener(|this, _, window, cx| {
                         cx.stop_propagation();
-                        if matches!(
-                            this.menu.window_dialog.as_ref(),
-                            Some(WindowDialog::Rename { .. })
-                        ) {
-                            this.submit_window_rename(window, cx);
-                        } else {
-                            this.confirm_window_destroy(window, cx);
-                        }
+                        this.submit_window_dialog(window, cx);
                     })),
             );
         Some(
@@ -343,7 +405,9 @@ impl SheprdWindow {
         cx: &mut Context<Self>,
     ) {
         let composing = match self.menu.window_dialog.as_ref() {
-            Some(WindowDialog::Rename { input, .. }) => input.read(cx).is_composing(),
+            Some(WindowDialog::Create { input, .. } | WindowDialog::Rename { input, .. }) => {
+                input.read(cx).is_composing()
+            }
             _ => false,
         };
         if composing {
@@ -358,17 +422,43 @@ impl SheprdWindow {
             "enter" => {
                 cx.stop_propagation();
                 window.prevent_default();
-                if matches!(
-                    self.menu.window_dialog.as_ref(),
-                    Some(WindowDialog::Rename { .. })
-                ) {
-                    self.submit_window_rename(window, cx);
-                } else {
-                    self.confirm_window_destroy(window, cx);
-                }
+                self.submit_window_dialog(window, cx);
             }
             _ => {}
         }
+    }
+
+    fn submit_window_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        match self.menu.window_dialog.as_ref() {
+            Some(WindowDialog::Create { .. }) => self.submit_window_create(window, cx),
+            Some(WindowDialog::Rename { .. }) => self.submit_window_rename(window, cx),
+            Some(WindowDialog::Destroy { .. }) => self.confirm_window_destroy(window, cx),
+            None => {}
+        }
+    }
+
+    pub(crate) fn submit_window_create(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(WindowDialog::Create { input, .. }) = self.menu.window_dialog.as_ref() else {
+            return;
+        };
+        if input.read(cx).is_composing() {
+            return;
+        }
+        let raw = input.read(cx).text();
+        let title = if raw.trim().is_empty() {
+            None
+        } else if let Some(cleaned) = clean_title(raw) {
+            Some(cleaned)
+        } else {
+            if let Some(WindowDialog::Create { invalid, .. }) = &mut self.menu.window_dialog {
+                *invalid = true;
+            }
+            cx.notify();
+            return;
+        };
+        let target = self.endpoints[0].connection.target.clone();
+        self.dismiss_menu(window, cx);
+        crate::app::open_additional_window_with_title(target, title, cx);
     }
 
     fn submit_window_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {

@@ -580,6 +580,7 @@ impl SheprdWindow {
                     Page::Install
                         | Page::AgentSkill
                         | Page::AppRename
+                        | Page::WindowCreate
                         | Page::WindowDestroy
                         | Page::WindowRename
                         | Page::VersionMismatch

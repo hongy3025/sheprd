@@ -66,7 +66,7 @@ menus-reconnect = Reconnect
 
 menus-window = Window
 menus-minimize = Minimize
-menus-new-window = New Window
+menus-new-window = Create Window...
 menus-window-directory = Windows
 menus-window-default-title = Window { $id }
 menus-window-title-with-id = { $title } (Window { $id })

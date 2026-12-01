@@ -180,3 +180,123 @@ fn confirming_destroy_removes_only_the_open_auxiliary_instance(cx: &mut gpui::Te
         assert_eq!(remaining[0].window_id(), main_runtime_id);
     });
 }
+
+#[gpui::test]
+fn creating_a_window_prompts_for_title_and_applies_custom_title(cx: &mut gpui::TestAppContext) {
+    cx.update(install_window_state);
+    let main = cx.add_window(owned_fixture);
+    let main_runtime_id = main.window_id();
+
+    main.update(cx, |view, window, cx| {
+        view.command(Command::NewWindow, window, cx);
+        assert_eq!(view.menu.page, Some(Page::WindowCreate));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| MainWindow::all(cx).len()), 1);
+
+    main.update(cx, |view, window, cx| {
+        let Some(crate::window::rename::WindowDialog::Create { input, .. }) =
+            view.menu.window_dialog.clone()
+        else {
+            panic!("expected WindowDialog::Create");
+        };
+        input.update(cx, |input, cx| {
+            input.set_text_at("  Backend  ", "  Backend  ".len(), cx);
+        });
+        view.submit_window_create(window, cx);
+        assert_eq!(view.menu.page, None);
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    cx.update(|cx| {
+        let windows = MainWindow::all(cx);
+        assert_eq!(windows.len(), 2);
+        let created = windows
+            .into_iter()
+            .find(|handle| handle.window_id() != main_runtime_id)
+            .unwrap();
+        let (logical_id, custom_title, title) = created
+            .read_with(cx, |view, _| {
+                (
+                    view.logical_window_id.unwrap(),
+                    view.custom_title.clone(),
+                    view.title.clone(),
+                )
+            })
+            .unwrap();
+        assert_eq!(custom_title.as_deref(), Some("Backend"));
+        assert_eq!(title, "Backend");
+        let record = cx.global::<WindowState>().record(logical_id).unwrap();
+        assert_eq!(record.custom_title.as_deref(), Some("Backend"));
+    });
+}
+
+#[gpui::test]
+fn creating_a_window_rejects_invalid_title_and_allows_blank_default(
+    cx: &mut gpui::TestAppContext,
+) {
+    cx.update(install_window_state);
+    let main = cx.add_window(owned_fixture);
+    let main_runtime_id = main.window_id();
+
+    main.update(cx, |view, window, cx| {
+        view.command(Command::NewWindow, window, cx);
+        let Some(crate::window::rename::WindowDialog::Create { input, .. }) =
+            view.menu.window_dialog.clone()
+        else {
+            panic!("expected WindowDialog::Create");
+        };
+        let too_long = "a".repeat(crate::window_ownership::MAX_CUSTOM_TITLE_BYTES + 1);
+        input.update(cx, |input, cx| {
+            input.set_text_at(&too_long, too_long.len(), cx);
+        });
+        view.submit_window_create(window, cx);
+        assert_eq!(view.menu.page, Some(Page::WindowCreate));
+        assert!(matches!(
+            view.menu.window_dialog,
+            Some(crate::window::rename::WindowDialog::Create { invalid: true, .. })
+        ));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| MainWindow::all(cx).len()), 1);
+
+    main.update(cx, |view, window, cx| {
+        let Some(crate::window::rename::WindowDialog::Create { input, .. }) =
+            view.menu.window_dialog.clone()
+        else {
+            panic!("expected WindowDialog::Create");
+        };
+        input.update(cx, |input, cx| {
+            input.set_text_at("   ", 3, cx);
+        });
+        view.submit_window_create(window, cx);
+        assert_eq!(view.menu.page, None);
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    cx.update(|cx| {
+        let windows = MainWindow::all(cx);
+        assert_eq!(windows.len(), 2);
+        let created = windows
+            .into_iter()
+            .find(|handle| handle.window_id() != main_runtime_id)
+            .unwrap();
+        let (logical_id, custom_title) = created
+            .read_with(cx, |view, _| {
+                (view.logical_window_id.unwrap(), view.custom_title.clone())
+            })
+            .unwrap();
+        assert_eq!(custom_title, None);
+        assert_eq!(
+            cx.global::<WindowState>()
+                .record(logical_id)
+                .unwrap()
+                .custom_title,
+            None
+        );
+    });
+}

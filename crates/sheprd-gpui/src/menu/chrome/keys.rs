@@ -99,7 +99,7 @@ impl SheprdWindow {
         }
         if matches!(
             self.menu.page,
-            Some(Page::WindowRename | Page::WindowDestroy)
+            Some(Page::WindowCreate | Page::WindowRename | Page::WindowDestroy)
         ) {
             self.window_dialog_key(event, window, cx);
             return;

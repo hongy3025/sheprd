@@ -74,7 +74,11 @@ fn new_window_adds_one_client_of_the_same_target_without_disturbing_the_first(
     let before = cx.update(|_, cx| main_windows(cx));
     assert_eq!(before.len(), 1);
     cx.update(|window, cx| {
-        view.update(cx, |view, cx| view.command(Command::NewWindow, window, cx));
+        view.update(cx, |view, cx| {
+            view.command(Command::NewWindow, window, cx);
+            assert_eq!(view.menu.page, Some(crate::menu::Page::WindowCreate));
+            view.submit_window_create(window, cx);
+        });
     });
     cx.run_until_parked();
     let opened = cx.update(|_, cx| main_windows(cx));

@@ -7,6 +7,9 @@ window-announcement-preview = Sheprd { $version } · 预览版
 window-dismiss = 关闭
 window-dismiss-announcement-failed = 关闭公告失败：{ $error }
 
+window-create-title = 创建窗口
+window-create-description = 输入新窗口的标题，留空则使用默认标题。
+window-create-confirm = 创建
 window-rename-title = 重命名窗口
 window-rename-description = 此名称将显示在原生窗口标题中。
 window-rename-name = 窗口名称

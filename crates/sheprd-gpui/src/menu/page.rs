@@ -128,6 +128,8 @@ pub(crate) enum Page {
     Usage(crate::usage::Provider),
     /// A daemon refused the handshake until one side is updated.
     VersionMismatch,
+    /// Prompting for a new logical window's optional title before opening it.
+    WindowCreate,
     /// Confirming a logical window should be destroyed.
     WindowDestroy,
     /// Naming a logical window without opening it.

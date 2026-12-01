@@ -15,6 +15,9 @@ window-dismiss = Dismiss
 # $error is why the daemon could not mark the announcement seen.
 window-dismiss-announcement-failed = Dismiss announcement: { $error }
 
+window-create-title = Create window
+window-create-description = Enter a title for the new window, or leave it blank for the default title.
+window-create-confirm = Create
 window-rename-title = Rename window
 window-rename-description = This name appears in the native window title.
 window-rename-name = Window name

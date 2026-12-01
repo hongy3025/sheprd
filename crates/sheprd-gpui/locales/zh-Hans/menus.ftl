@@ -63,7 +63,7 @@ menus-reconnect = 重新连接
 
 menus-window = 窗口
 menus-minimize = 最小化
-menus-new-window = 新建窗口
+menus-new-window = 创建窗口…
 menus-window-directory = 窗口列表
 menus-window-default-title = 窗口 { $id }
 menus-window-title-with-id = { $title }（窗口 { $id }）

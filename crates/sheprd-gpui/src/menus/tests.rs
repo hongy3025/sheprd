@@ -417,7 +417,7 @@ fn hide_and_minimize_are_macos_only() {
     assert_eq!(
         action_names(window),
         [
-            "New Window",
+            "Create Window...",
             "Cycle Through Windows",
             "Rename Window...",
             "Destroy Window...",

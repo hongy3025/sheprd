@@ -393,6 +393,39 @@ pub(crate) fn open_additional_window(target: ConnectTarget, cx: &mut App) {
     open_additional_window_then(target, None, |_, _, _| {}, |_| {}, cx);
 }
 
+pub(crate) fn open_additional_window_with_title(
+    target: ConnectTarget,
+    title: Option<String>,
+    cx: &mut App,
+) {
+    open_additional_window_then(
+        target,
+        None,
+        move |view, window, cx| {
+            if let Some(title) = title {
+                view.custom_title = Some(title.clone());
+                view.sync_window_title(window);
+                if let Some(id) = view.logical_window_id
+                    && cx.has_global::<crate::window_state::WindowState>()
+                {
+                    cx.global_mut::<crate::window_state::WindowState>()
+                        .set_custom_title(id, Some(title));
+                    cx.global_mut::<crate::window_state::WindowState>().set_live_title(
+                        window.window_handle().window_id(),
+                        view.title.clone(),
+                    );
+                }
+                cx.defer(|cx| {
+                    menus::install(cx);
+                    cx.refresh_windows();
+                });
+            }
+        },
+        |_| {},
+        cx,
+    );
+}
+
 /// Opens another window at `placement` from inside a window's own update,
 /// then runs `then` on it before it is shown in front, or `failed` when it
 /// cannot be opened.

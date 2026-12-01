@@ -106,6 +106,7 @@ impl Page {
             Self::Themes => fl!("menu-page-themes"),
             Self::Usage(provider) => fl!("menu-page-usage", provider = provider.name()),
             Self::VersionMismatch => fl!("menu-page-version-mismatch"),
+            Self::WindowCreate => fl!("window-create-title"),
             Self::WindowDestroy => fl!("window-destroy-title"),
             Self::WindowRename => fl!("window-rename-title"),
             Self::Workspace => fl!("menu-page-workspace"),
