@@ -15,7 +15,7 @@ pub(crate) use sheprd_updater::{APP_ID, APP_VERSION};
 pub(crate) const LINUX_APP_ID: &str = "org.sheprd.Sheprd";
 
 // Even tab cells, as on herdr.dev, so short labels do not collapse to a sliver.
-pub(crate) const TAB_WIDTH: f32 = 64.;
+pub(crate) const TAB_WIDTH: f32 = 120.;
 // The reference strip is a shallow band: chrome, not a toolbar.
 pub(crate) const TAB_HEIGHT: f32 = 24.;
 

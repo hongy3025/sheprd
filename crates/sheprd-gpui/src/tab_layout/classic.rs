@@ -107,6 +107,7 @@ impl TabLayout for Classic {
             .text_color(rgb(text))
             .child(
                 div()
+                    .flex_1()
                     .flex()
                     .items_center()
                     .gap(px(DOT_GAP))

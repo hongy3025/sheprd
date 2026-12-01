@@ -49,10 +49,11 @@ impl Thumb {
 #[derive(Default)]
 struct Strip {
     handle: ScrollHandle,
-    /// The tab last brought into view, and how wide it was then, so a strip
-    /// the user scrolled away stays put until the choice changes, or the tab
-    /// grows past what was brought into view.
-    revealed: Option<(Pick, f32)>,
+    /// The tab last brought into view, how wide it was then, and whether it
+    /// was still growing, so a strip the user scrolled away stays put until the
+    /// choice changes, the tab grows past what was brought into view, or its
+    /// grow animation settles.
+    revealed: Option<(Pick, f32, bool)>,
     /// Where on the thumb the pointer took hold of it.
     grab: f32,
     /// The frames spent bringing `revealed` into view; at `MAX_TRIES` it is
@@ -107,9 +108,11 @@ impl TabScroll {
         let same = strip
             .revealed
             .as_ref()
-            .is_some_and(|(revealed, at)| revealed == pick && (at - width).abs() < 0.5);
+            .is_some_and(|(revealed, at, was_growing)| {
+                revealed == pick && (at - width).abs() < 0.5 && *was_growing == growing
+            });
         if !same {
-            strip.revealed = Some((pick.clone(), width));
+            strip.revealed = Some((pick.clone(), width, growing));
             strip.tries = 0;
         } else if !growing && strip.tries >= MAX_TRIES {
             return false;
@@ -124,7 +127,7 @@ impl TabScroll {
             return false;
         }
         strip.handle.scroll_to_item(index);
-        strip.tries += 1;
+        strip.tries = strip.tries.saturating_add(1);
         strip.tries < MAX_TRIES || growing
     }
 

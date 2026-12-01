@@ -126,6 +126,7 @@ impl TabLayout for Pills {
             .child(chip)
             .child(
                 div()
+                    .flex_1()
                     .flex()
                     .items_center()
                     .gap(px(DOT_GAP))

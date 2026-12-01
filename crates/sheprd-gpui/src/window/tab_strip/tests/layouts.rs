@@ -246,3 +246,62 @@ fn a_tab_layout_read_from_the_config_file_moves_the_menu_check(cx: &mut TestAppC
     });
     assert_eq!(checked, [TabLayoutMode::Cards.label()]);
 }
+
+#[gpui::test]
+fn a_short_tab_keeps_minimum_width_with_close_button_at_right_edge(cx: &mut TestAppContext) {
+    for &mode in TabLayoutMode::ALL {
+        if mode == TabLayoutMode::Compact {
+            continue;
+        }
+        let (view, cx) = cx.add_window_view(|window, cx| {
+            let mut view = crate::sidebar::layout_tests::fixture_window(window, cx);
+            view.config.tab_layout = mode;
+            let mut snapshot: sheprd_client::protocol::ClientShellSnapshot = serde_json::from_str(
+                include_str!(
+                    "../../../../../sheprd-protocol/tests/fixtures/endpoint-snapshot-v1.json"
+                ),
+            )
+            .unwrap();
+            snapshot.tabs[0].label = "1".into();
+            view.live.snapshot = Some(Arc::new(snapshot));
+            view
+        });
+        cx.simulate_resize(size(px(1600.), px(600.)));
+        for _ in 0..2 {
+            cx.update(|window, cx| crate::sidebar::layout_tests::full_draw(window, cx).clear(cx));
+            view.update(cx, |view, _| view.settle_tabs());
+        }
+        let measured = cx.update(|window, cx| {
+            let view = view.read(cx);
+            let indicators = Indicators::new(
+                None,
+                crate::config::StatusIcons::default(),
+                false,
+                false,
+                &view.theme,
+            );
+            let snapshot = view.live.snapshot.as_ref().unwrap();
+            let shape = TabShape {
+                lead: herdr_mark(snapshot, &snapshot.tabs[0]).lead(),
+                zoomed: snapshot.tabs[0].zoomed,
+                muted: false,
+                selected: snapshot.tabs[0].focused,
+            };
+            view.tab_width(&"1".into(), shape, indicators, window)
+        });
+        let tab = cx.debug_bounds("tab-w1:t1").unwrap();
+        let close = cx.debug_bounds("close-tab-w1:t1").unwrap();
+        assert!(
+            tab.size.width >= px(crate::TAB_WIDTH) - px(0.5),
+            "{mode}: {tab:?} narrower than TAB_WIDTH"
+        );
+        assert!(
+            (tab.size.width - px(measured)).abs() <= px(0.5),
+            "{mode}: {tab:?} vs measured {measured}"
+        );
+        assert!(
+            tab.right() - close.right() <= px(10.),
+            "{mode}: {close:?} not near right edge of {tab:?}"
+        );
+    }
+}
