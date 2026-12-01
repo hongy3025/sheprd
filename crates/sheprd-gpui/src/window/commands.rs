@@ -225,7 +225,7 @@ impl SheprdWindow {
         {
             return true;
         }
-        if !self.input_ready() {
+        if !self.can_navigate_herdr(&target) {
             return false;
         }
         // Anything of Herdr 1's brings its focused workspace back in front.
@@ -247,6 +247,7 @@ impl SheprdWindow {
             .ok()?;
             Some((owner, space))
         });
+        self.sync_control_resize();
         let queued = self.request_focus_change(
             &fl!("window-notices-navigate"),
             Some((&target).into()),

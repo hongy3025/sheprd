@@ -83,10 +83,20 @@ impl crate::window::SheprdWindow {
         if let Some(state) = cx.try_global::<WindowState>() {
             let revision = state.space_revision();
             if self.space_ownership_revision != revision || self.owned_spaces.is_none() {
+                let had_owned = self.owned_spaces.is_some();
                 let previous = self.owned_spaces.take().unwrap_or_default();
                 let current = state.owned_spaces(logical_id);
                 if previous != current {
                     self.refresh_browser_layout_ownership(&previous, &current, cx);
+                    if had_owned
+                        && let Some(selected) = state
+                            .record(logical_id)
+                            .and_then(|record| record.selected.clone())
+                        && !previous.contains(&selected)
+                        && current.contains(&selected)
+                    {
+                        self.pending_space_selection = Some(selected);
+                    }
                     changed = true;
                 }
                 self.owned_spaces = Some(current);
@@ -134,7 +144,7 @@ impl crate::window::SheprdWindow {
         })
     }
 
-    pub(super) fn refresh_surface_owner_authority(&mut self) -> bool {
+    pub(crate) fn refresh_surface_owner_authority(&mut self) -> bool {
         let was_allowed = self.surface_owner_allowed();
         if let Some(space) = self.current_surface_space() {
             self.surface_space = Some(space);
@@ -149,8 +159,25 @@ impl crate::window::SheprdWindow {
             self.terminal_mouse = None;
             self.pressed_terminal_link = None;
             self.workspace_drag = None;
+        } else if !was_allowed && allowed && !self.surface_matches_options() {
+            self.last_queued_options = None;
+            self.pending_resize = None;
         }
         was_allowed != allowed
+    }
+
+    pub(super) fn sync_control_resize(&mut self) {
+        if !self.surface_owner_allowed()
+            && self.last_queued_options != Some(self.options)
+            && let (Some(handle), Some(snapshot)) = (
+                &self.endpoints[self.selected_endpoint].connection.handle,
+                &self.live.snapshot,
+            )
+            && handle.resize(&snapshot.boot_id, self.options).is_ok()
+        {
+            self.last_queued_options = Some(self.options);
+            self.pending_resize = None;
+        }
     }
 
     fn current_surface_space(&self) -> Option<SpaceKey> {
@@ -274,7 +301,8 @@ impl crate::window::SheprdWindow {
         });
         if !still_owned && let Some(fallback) = self.first_owned_primary() {
             cx.global_mut::<WindowState>()
-                .set_selected(source, Some(fallback))?;
+                .set_selected(source, Some(fallback.clone()))?;
+            self.pending_space_selection = Some(fallback);
         }
         Ok(())
     }

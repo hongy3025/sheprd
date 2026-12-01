@@ -416,3 +416,251 @@ fn a_created_workspace_moves_to_the_window_that_created_it(cx: &mut gpui::TestAp
             .unwrap()
     );
 }
+
+#[gpui::test]
+fn moving_a_herdr_space_to_an_auxiliary_window_navigates_and_shows_its_tabs_and_surface(
+    cx: &mut gpui::TestAppContext,
+) {
+    cx.update(install_window_state);
+    let main = cx.add_window(owned_fixture);
+    let (route, workspaces, base_snapshot) = main
+        .update(cx, |view, _, _| {
+            let route = SessionRoute::for_endpoint(&view.endpoints[0], Keeper::Herdr1).unwrap();
+            let snapshot = view.live.snapshot.as_deref().unwrap().clone();
+            (
+                route,
+                view.live.session().unwrap().workspaces.clone(),
+                snapshot,
+            )
+        })
+        .unwrap();
+    cx.update(|cx| {
+        cx.global_mut::<WindowState>()
+            .reconcile_snapshot(route.clone(), Keeper::Herdr1, &workspaces)
+            .unwrap();
+        WindowState::begin_explicit(cx).unwrap();
+    });
+    main.update(cx, |view, _, cx| view.refresh_space_ownership(cx))
+        .unwrap();
+
+    let (release, blocked) = std::sync::mpsc::channel();
+    let client = sheprd_client::connect_with_connector::<sheprd_client::Stream>(
+        sheprd_client::ConnectTarget::Socket("move-space-herdr-test".into()),
+        sheprd_client::ConnectOptions::default(),
+        false,
+        move |_, _| {
+            let _ = blocked.recv();
+            Err(std::io::Error::other("test connector released"))
+        },
+    )
+    .unwrap();
+
+    let auxiliary = cx.add_window(owned_fixture);
+    let auxiliary_id = auxiliary
+        .read_with(cx, |view, _| view.logical_window_id.unwrap())
+        .unwrap();
+    let foreign_surface = |snapshot: &sheprd_client::protocol::ClientShellSnapshot,
+                           cols: u16,
+                           rows: u16| {
+        Arc::new(sheprd_client::protocol::PaneSurfaceFrame {
+            boot_id: snapshot.boot_id.clone(),
+            projection_revision: snapshot.revision,
+            surface_revision: 1,
+            frame: FrameData {
+                cells: vec![],
+                width: cols,
+                height: rows,
+                cursor: None,
+                hyperlinks: vec![],
+                graphics: vec![],
+            },
+            panes: vec![],
+            splits: vec![],
+            popup: None,
+            graphics: Default::default(),
+        })
+    };
+    let foreign_snapshot = {
+        let mut snapshot = base_snapshot.clone();
+        snapshot.focused_workspace_id = Some("w0".to_owned());
+        snapshot.focused_tab_id = Some("t0".to_owned());
+        snapshot.revision = 10;
+        snapshot
+    };
+    let auxiliary_options = sheprd_client::ConnectOptions::default();
+    let foreign_frame = foreign_surface(
+        &foreign_snapshot,
+        auxiliary_options.surface_size.cols + 5,
+        auxiliary_options.surface_size.rows,
+    );
+    auxiliary
+        .update(cx, |view, _, cx| {
+            view.options = auxiliary_options;
+            view.endpoints[0].never_connect();
+            view.endpoints[0].connection.handle = Some(client.handle.clone());
+            view.endpoints[0].request_surface_for_test();
+            {
+                let mut state = view.endpoints[0].connection.inbox.lock().unwrap();
+                state.status = crate::state::ConnectionStatus::Connected;
+                state.supports_surface = false;
+                state.snapshot = Some(Arc::new(foreign_snapshot));
+                state.surface = Some(foreign_frame);
+                state.activation = None;
+                state.dirty = true;
+            }
+            view.activation_deadline = Some(std::time::Instant::now());
+            view.refresh_space_ownership(cx);
+            view.poll_endpoints(cx);
+            assert_eq!(view.activation_deadline, None);
+            assert!(!view.surface_owner_allowed());
+            assert!(!view.dispatch_navigation(
+                crate::navigation::NavigationTarget::Workspace("w0"),
+                cx,
+            ));
+            assert!(view.herdr_tabs_in_front().next().is_none());
+            assert!(view.owner_picture().is_none());
+        })
+        .unwrap();
+
+    let group = crate::window_ownership::SpaceGroup::resolve_primary(
+        &route,
+        Keeper::Herdr1,
+        &workspaces,
+        "w3",
+    )
+    .unwrap();
+    main.update(cx, |view, _, cx| {
+        view.move_space_group(&group, auxiliary_id, cx).unwrap();
+    })
+    .unwrap();
+
+    auxiliary
+        .update(cx, |view, _, cx| {
+            view.refresh_space_ownership(cx);
+            assert_eq!(
+                view.pending_space_selection.as_ref().map(|s| s.workspace_id.as_str()),
+                Some("w3")
+            );
+            view.restore_pending_space_selection(cx);
+            assert_eq!(view.pending_space_selection, None);
+            assert_eq!(view.pending_navigation, None);
+        })
+        .unwrap();
+
+    let owned_snapshot = {
+        let mut snapshot = base_snapshot;
+        let mut t3 = snapshot.tabs[0].clone();
+        t3.tab_id = "t3".to_owned();
+        t3.workspace_id = "w3".to_owned();
+        t3.focused = true;
+        snapshot.tabs.push(t3);
+        snapshot.focused_workspace_id = Some("w3".to_owned());
+        snapshot.focused_tab_id = Some("t3".to_owned());
+        snapshot.revision = 11;
+        snapshot
+    };
+    let owned_frame = foreign_surface(
+        &owned_snapshot,
+        auxiliary_options.surface_size.cols,
+        auxiliary_options.surface_size.rows,
+    );
+    auxiliary
+        .update(cx, |view, _, cx| {
+            {
+                let mut state = view.endpoints[0].connection.inbox.lock().unwrap();
+                state.snapshot = Some(Arc::new(owned_snapshot));
+                state.surface = Some(owned_frame);
+                state.activation = None;
+                state.dirty = true;
+            }
+            view.poll_endpoints(cx);
+            assert!(view.surface_owner_allowed());
+            assert_eq!(
+                view.browser_key().map(|(_, workspace)| workspace).as_deref(),
+                Some("w3")
+            );
+            assert!(view.herdr_tabs_in_front().any(|tab| tab.tab_id == "t3"));
+            assert!(view.owner_picture().is_some());
+        })
+        .unwrap();
+
+    let _ = release.send(());
+    drop(client);
+}
+
+#[gpui::test]
+fn moving_a_kept_space_to_an_auxiliary_window_focuses_it_and_shows_its_tabs(
+    cx: &mut gpui::TestAppContext,
+) {
+    cx.update(install_window_state);
+    let main = cx.add_window(owned_fixture);
+    let (route, core, scope) = main
+        .update(cx, |view, _, _| {
+            let route = SessionRoute::for_endpoint(&view.endpoints[0], Keeper::App).unwrap();
+            let mut core = view.live.session().unwrap().as_ref().clone();
+            for workspace in &mut core.workspaces {
+                workspace.keeper = Keeper::App;
+            }
+            let scope = crate::browser::core_scope(&view.endpoints[0]);
+            (route, core, scope)
+        })
+        .unwrap();
+    let workspaces = core.workspaces.clone();
+    let tab_id = cx.update(|cx| {
+        crate::browser::Store::update(cx, |store| store.open(scope, "w3", None, None)).unwrap()
+    });
+    cx.update(|cx| {
+        cx.global_mut::<WindowState>()
+            .reconcile_snapshot(route.clone(), Keeper::App, &workspaces)
+            .unwrap();
+        WindowState::begin_explicit(cx).unwrap();
+    });
+    main.update(cx, |view, _, cx| {
+        view.set_core_session_for_test(core.clone());
+        view.refresh_space_ownership(cx);
+    })
+    .unwrap();
+
+    let auxiliary = cx.add_window(owned_fixture);
+    let auxiliary_id = auxiliary
+        .read_with(cx, |view, _| view.logical_window_id.unwrap())
+        .unwrap();
+    auxiliary
+        .update(cx, |view, _, cx| {
+            view.set_core_session_for_test(core);
+            view.refresh_space_ownership(cx);
+            assert_eq!(view.kept_in_front(), None);
+        })
+        .unwrap();
+
+    let group = crate::window_ownership::SpaceGroup::resolve_primary(
+        &route,
+        Keeper::App,
+        &workspaces,
+        "w3",
+    )
+    .unwrap();
+    main.update(cx, |view, _, cx| {
+        view.move_space_group(&group, auxiliary_id, cx).unwrap();
+    })
+    .unwrap();
+
+    auxiliary
+        .update(cx, |view, _, cx| {
+            view.refresh_space_ownership(cx);
+            assert_eq!(
+                view.pending_space_selection.as_ref().map(|s| s.workspace_id.as_str()),
+                Some("w3")
+            );
+            view.restore_pending_space_selection(cx);
+            assert_eq!(view.pending_space_selection, None);
+            assert_eq!(view.kept_in_front(), Some("w3"));
+            assert_eq!(
+                view.browser_key().map(|(_, workspace)| workspace).as_deref(),
+                Some("w3")
+            );
+            assert!(view.browser_tab_ids(cx).contains(&tab_id));
+            assert!(view.surface_owner_allowed());
+        })
+        .unwrap();
+}

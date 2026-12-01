@@ -266,7 +266,9 @@ impl SheprdWindow {
             {
                 self.sidebar_selection.clear();
             }
+            self.refresh_surface_owner_authority();
         }
+        let endpoint = &mut self.endpoints[self.selected_endpoint];
         if endpoint.outage().is_some() {
             self.presentation.hold();
         } else {
@@ -332,6 +334,18 @@ impl SheprdWindow {
             } else if let Some(target) = self.pending_navigation.take() {
                 let queued = self.dispatch_navigation(target.as_deref(), cx);
                 self.recent_navigation_dispatched(&target, queued);
+            }
+        } else if !self.surface_owner_allowed() && self.surface_control_ready() {
+            self.activation_deadline = None;
+            if self.pending_toast.is_none()
+                && let Some(target) = self.pending_navigation.take()
+            {
+                if self.owns_herdr_navigation_target(&target.as_deref()) {
+                    let queued = self.dispatch_navigation(target.as_deref(), cx);
+                    self.recent_navigation_dispatched(&target, queued);
+                } else {
+                    self.recent_navigation_dispatched(&target, false);
+                }
             }
         } else if self
             .activation_deadline

@@ -85,10 +85,13 @@ impl SheprdWindow {
             self.pending_space_selection = None;
             return;
         };
-        if !cx
-            .try_global::<WindowState>()
-            .is_some_and(|state| state.owner(&space) == Some(owner))
-        {
+        if !cx.try_global::<WindowState>().is_some_and(|state| {
+            state.owner(&space) == Some(owner)
+                && state
+                    .record(owner)
+                    .and_then(|record| record.selected.as_ref())
+                    == Some(&space)
+        }) {
             self.pending_space_selection = None;
             return;
         }
@@ -128,6 +131,8 @@ impl SheprdWindow {
                     return;
                 };
                 if snapshot.focused_workspace_id.as_deref() == Some(space.workspace_id.as_str()) {
+                    self.leave_kept_workspace();
+                    self.refresh_surface_owner_authority();
                     self.remember_space_selection(space, cx);
                 } else if self.navigate_endpoint(
                     &endpoint_id,

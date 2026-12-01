@@ -84,6 +84,8 @@ impl SheprdWindow {
         {
             self.remember_space_selection(space, cx);
         }
+        self.refresh_surface_owner_authority();
+        self.sync_core_views(cx);
         cx.notify();
         true
     }

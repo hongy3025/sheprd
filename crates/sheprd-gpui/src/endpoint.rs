@@ -856,7 +856,7 @@ impl SheprdWindow {
         {
             return true;
         }
-        if self.input_ready() {
+        if self.can_navigate_herdr(&target) {
             self.navigate(target, cx);
         } else {
             self.pending_navigation = Some((&target).into());
@@ -882,6 +882,46 @@ impl SheprdWindow {
             surface.frame.width == self.options.surface_size.cols
                 && surface.frame.height == self.options.surface_size.rows
         })
+    }
+
+    pub(crate) fn surface_control_ready(&self) -> bool {
+        self.live.surface_ready()
+            && self.endpoints[self.selected_endpoint]
+                .connection
+                .handle
+                .is_some()
+            && self.endpoints[self.selected_endpoint].surface_requested()
+            && self.pending_releases.is_empty()
+    }
+
+    pub(crate) fn owns_herdr_navigation_target(&self, target: &NavigationTarget<&str>) -> bool {
+        if self.logical_window_id.is_none() {
+            return true;
+        }
+        let Some(workspace) = self
+            .live
+            .snapshot
+            .as_deref()
+            .and_then(|snapshot| target.workspace_id(snapshot))
+        else {
+            return false;
+        };
+        self.owns_space(
+            self.selected_endpoint,
+            sheprd_session::Keeper::Herdr1,
+            workspace,
+        )
+    }
+
+    pub(crate) fn can_navigate_herdr(&self, target: &NavigationTarget<&str>) -> bool {
+        if !self.owns_herdr_navigation_target(target) {
+            return false;
+        }
+        if self.surface_owner_allowed() {
+            self.input_ready()
+        } else {
+            self.pending_toast.is_none() && self.surface_control_ready()
+        }
     }
 
     pub(crate) fn surface_activation_ready(&self) -> bool {
