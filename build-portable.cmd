@@ -66,23 +66,11 @@ if not exist "%OUT_DIR%" (
     if errorlevel 1 exit /b 1
 )
 
-echo [3/5] Copying sheprd binaries and compatibility aliases...
+echo [3/5] Copying sheprd binaries...
 for %%B in (%BINS%) do (
     copy /y "%REL_DIR%\%%B" "%OUT_DIR%\%%B" >nul
     if errorlevel 1 exit /b 1
 )
-copy /y "%REL_DIR%\sheprd.exe" "%OUT_DIR%\herdr-gpui.exe" >nul
-if errorlevel 1 exit /b 1
-copy /y "%REL_DIR%\sheprd-launcher.exe" "%OUT_DIR%\herdr-gpui-launcher.exe" >nul
-if errorlevel 1 exit /b 1
-copy /y "%REL_DIR%\sheprd-acp.exe" "%OUT_DIR%\herdr-acp.exe" >nul
-if errorlevel 1 exit /b 1
-copy /y "%REL_DIR%\sheprd-automate.exe" "%OUT_DIR%\herdr-automate.exe" >nul
-if errorlevel 1 exit /b 1
-copy /y "%REL_DIR%\sheprd-nearby.exe" "%OUT_DIR%\herdr-nearby.exe" >nul
-if errorlevel 1 exit /b 1
-copy /y "%REL_DIR%\sheprd-remote-control.exe" "%OUT_DIR%\herdr-remote-control.exe" >nul
-if errorlevel 1 exit /b 1
 
 echo [4/5] Copying herdr-core.exe and herdr-dist.zip...
 if exist "%REL_DIR%\herdr-core.exe" (
