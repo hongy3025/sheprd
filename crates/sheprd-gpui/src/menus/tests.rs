@@ -420,7 +420,7 @@ fn hide_and_minimize_are_macos_only() {
             "New Window",
             "Cycle Through Windows",
             "Rename Window...",
-            "Delete Window...",
+            "Destroy Window...",
             "Close Window",
             "Logs"
         ]
