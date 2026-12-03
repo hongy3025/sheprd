@@ -27,6 +27,7 @@ impl Localize for Error {
                 device = format!("{device:?}")
             ),
             Self::InvalidDevicesTable => fl!("error-config-invalid-devices-table"),
+            Self::InvalidFavoriteSpaces => fl!("error-config-invalid-favorite-spaces"),
             Self::InvalidFavoriteThemes => fl!("error-config-invalid-favorite-themes"),
             Self::InvalidFontSize(table) => fl!("error-config-invalid-font-size", table = *table),
             Self::InvalidFontWeight(table) => {

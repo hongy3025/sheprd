@@ -184,6 +184,8 @@ pub(crate) enum WorkspaceMenuAction {
     Checkpoints,
     /// Send one prompt to several agents, or reopen their comparison.
     FanOut,
+    /// Add this workspace's folder to the Favorites menu.
+    Favorite,
     /// Opens the list of logical windows that can own this primary Space.
     MoveToWindow,
     /// Run one of the repository's worktree scripts in a new tab.
@@ -315,6 +317,7 @@ impl WorkspaceMenuAction {
             Self::ClearTeleported => "icons/x.svg",
             Self::Checkpoints => "icons/refresh.svg",
             Self::FanOut => "icons/fan-out.svg",
+            Self::Favorite => "icons/star.svg",
             Self::MoveToWindow => return None,
             Self::Orchestrator => "icons/github.svg",
             #[cfg(feature = "cloud")]

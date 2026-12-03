@@ -25,6 +25,12 @@ menus-reopen-closed-tab = Reopen Closed Tab
 menus-rename-window = Rename Window...
 menus-delete-window = Destroy Window...
 
+menus-favorites = Favorites
+menus-favorites-empty = No favorites yet
+menus-favorites-save-failed = Could not save favorites: { $error }
+menus-favorites-disconnected = Not connected, so no Space can be created
+menus-favorites-open-operation = Open favorite Space
+
 menus-edit = Edit
 menus-cut = Cut
 menus-copy = Copy

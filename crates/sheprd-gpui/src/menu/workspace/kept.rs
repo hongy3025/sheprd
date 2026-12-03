@@ -46,6 +46,7 @@ pub(super) fn items(
             Label::CLOSE,
         ),
     ]);
+    items.push((WorkspaceMenuAction::Favorite, Label::FAVORITE));
     if checkpoints {
         items.push((WorkspaceMenuAction::Checkpoints, Label::CHECKPOINTS));
     }
@@ -102,6 +103,7 @@ impl WorkspaceTarget {
                 Source::Directory(workspace.cwd.clone())
             },
             keeper: Keeper::App,
+            folder: Some(workspace.cwd.clone()).filter(|folder| !folder.trim().is_empty()),
             muted: false,
             move_group: None,
         }

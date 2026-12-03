@@ -818,6 +818,11 @@ impl Render for SheprdWindow {
             .on_action(cx.listener(|this, action: &RunCommand, window, cx| {
                 this.command(action.command, window, cx);
             }))
+            .on_action(
+                cx.listener(|this, action: &crate::actions::OpenFavoriteSpace, _, cx| {
+                    this.open_favorite_space(&action.path, cx);
+                }),
+            )
             .on_action(cx.listener(|_, _: &Minimize, window, _| {
                 window.minimize_window();
             }))

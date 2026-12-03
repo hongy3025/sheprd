@@ -30,6 +30,7 @@ mod devices;
 mod diagnostic;
 mod edit;
 mod error;
+pub(crate) mod favorite_spaces;
 pub(crate) mod favorite_themes;
 mod features;
 mod files;
@@ -216,6 +217,8 @@ pub struct Config {
     pub edge_rail: bool,
     /// How the editor starts; the pane's `$VISUAL` or `$EDITOR` when unset.
     pub(crate) editor_command: Option<crate::editor::EditorCommand>,
+    /// Folders the Favorites menu opens new workspaces in.
+    pub favorite_spaces: Vec<String>,
     /// Themes starred in the Color Scheme picker, which lists them first.
     pub favorite_themes: Vec<String>,
     pub features: Features,
@@ -450,6 +453,7 @@ impl Default for Config {
             devices: BTreeMap::new(),
             edge_rail: false,
             editor_command: None,
+            favorite_spaces: Vec::new(),
             favorite_themes: Vec::new(),
             features: Features::default(),
             focus_follows_mouse: true,
@@ -550,6 +554,7 @@ struct Settings {
     devices: BTreeMap<String, DeviceSettings>,
     edge_rail: Option<bool>,
     editor_command: Option<crate::editor::EditorCommand>,
+    favorite_spaces: Vec<String>,
     favorite_themes: Vec<String>,
     features: Features,
     focus_follows_mouse: Option<bool>,
@@ -855,6 +860,12 @@ impl Config {
         #[cfg(feature = "sprites")]
         settings.sprites.settings_with(|_| None)?;
         config.sprites = settings.sprites;
+        config.favorite_spaces = settings.favorite_spaces;
+        // A hand-edited list may name a folder twice, or leave one blank.
+        let mut folders = std::collections::HashSet::new();
+        config
+            .favorite_spaces
+            .retain(|folder| !folder.trim().is_empty() && folders.insert(folder.clone()));
         config.favorite_themes = settings.favorite_themes;
         // A hand-edited list may name a theme twice; it is starred once.
         let mut starred = std::collections::HashSet::new();

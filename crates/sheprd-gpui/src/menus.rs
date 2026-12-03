@@ -11,9 +11,9 @@ use crate::{
     CheckForUpdates, PlaySound, Quit, RunCommand, ShowHerdrNotDetected, ShowLogs,
     ShowUpdatePreview,
     actions::{
-        Copy, Cut, Paste, RingBellPreview, SelectAll, SetChatLayout, SetLayout, SetTabLayout,
-        ShowToastPreview, ShowUpdateDownloadPreview, ShowUpdateHomebrewPreview, TogglePseudoLocale,
-        ToggleSlowAnimations,
+        Copy, Cut, OpenFavoriteSpace, Paste, RingBellPreview, SelectAll, SetChatLayout, SetLayout,
+        SetTabLayout, ShowToastPreview, ShowUpdateDownloadPreview, ShowUpdateHomebrewPreview,
+        TogglePseudoLocale, ToggleSlowAnimations,
     },
     config::{ChatLayoutMode, Config, LayoutMode, TabLayoutMode},
     controls::Command,
@@ -100,6 +100,31 @@ pub(crate) fn install(cx: &mut App) {
     cx.set_menus(menus);
 }
 
+/// Favorites: one item per folder, each opening a new Space there.
+fn favorites_menu(folders: &[String]) -> Menu {
+    let items = if folders.is_empty() {
+        vec![
+            MenuItem::action(
+                fl!("menus-favorites-empty"),
+                OpenFavoriteSpace {
+                    path: String::new(),
+                },
+            )
+            .disabled(true),
+        ]
+    } else {
+        folders
+            .iter()
+            .map(|path| MenuItem::action(path.clone(), OpenFavoriteSpace { path: path.clone() }))
+            .collect()
+    };
+    Menu {
+        name: fl!("menus-favorites").into(),
+        disabled: false,
+        items,
+    }
+}
+
 /// View > Layout: Herdr's densities, their rounded versions, the layouts
 /// with a design of their own, then Devices, which lists agents by device;
 /// the one in use checked.
@@ -139,6 +164,7 @@ pub(crate) fn changed(old: &Config, new: &Config) -> bool {
         || old.tab_layout != new.tab_layout
         || old.chat.layout != new.chat.layout
         || old.features.qa_menu != new.features.qa_menu
+        || old.favorite_spaces != new.favorite_spaces
 }
 
 /// The menu bar, with the config's layout checked under View > Layout, its
@@ -312,6 +338,7 @@ pub(crate) fn menus(config: &Config) -> Vec<Menu> {
                 ),
             ],
         },
+        favorites_menu(&config.favorite_spaces),
         Menu {
             name: fl!("menus-terminal").into(),
             disabled: false,

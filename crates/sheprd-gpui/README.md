@@ -4294,6 +4294,10 @@ Ctrl+Shift+U is left unbound for
   reloading the window, so the theme being previewed stays on screen. Each
   star is applied to the list the file holds when it is written, so stars
   made in another window's picker stay.
+- The Favorites menu lists saved folders; choosing one opens a new Space in
+  it in the current window. A space menu's Favorite row adds the space's
+  folder, and is grayed once the folder is listed; the list is saved as
+  `favorite_spaces` in `config-gpui.local.toml`.
 - Right-click spaces for Rename, Close (Close group on a repository's only
   non-linked parent while linked worktrees sharing its `worktree.key` are open;
   a parent beside another parent closes alone), and New worktree /

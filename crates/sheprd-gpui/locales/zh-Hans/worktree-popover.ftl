@@ -5,6 +5,7 @@ worktree-popover-mute-button = 静音
 worktree-popover-unmute-button = 取消静音
 worktree-popover-fan-out = 并行分发提示词…
 worktree-popover-fan-out-comparison = 比较分发结果…
+worktree-popover-favorite = 收藏
 worktree-popover-rename = 重命名
 worktree-popover-go-to-teleported = 跳转到迁移副本
 worktree-popover-clear-teleported = 清除迁移标记
