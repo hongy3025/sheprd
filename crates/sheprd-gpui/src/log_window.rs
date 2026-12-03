@@ -99,7 +99,7 @@ fn open_deferred(cx: &mut App) {
             ..Default::default()
         },
         |window, cx| {
-            crate::taskbar::mark(window, cx);
+            crate::taskbar::mark(window, None, cx);
             cx.new(|cx| LogWindow::new(window, cx))
         },
     ) {

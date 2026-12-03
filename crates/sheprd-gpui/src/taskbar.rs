@@ -2,8 +2,11 @@
 //! `herdr-gpui-launcher.exe`, but its windows belong to the console-subsystem
 //! `herdr-gpui.exe`, so a pinned window would reopen with a console. Each
 //! top-level window instead carries an explicit AppUserModelID and relaunch
-//! properties that point a pin at the launcher. Other platforms set nothing.
-//! The button's badge and progress bar live in [`button`].
+//! properties that point a pin at the launcher. Logical windows get an ID of
+//! their own, so Windows draws each its own taskbar button and badge; settings
+//! and log windows share the app's. Other platforms set nothing. The button's
+//! badge and progress bar live in [`button`], and each window's jump list is
+//! registered for the ID it carries in [`crate::jump_list`].
 // i18n: migrated
 
 use gpui::{App, Global, Window};
@@ -29,7 +32,6 @@ pub(crate) struct Relaunch {
     command: OsString,
     display_name: &'static str,
     icon: OsString,
-    id: &'static str,
     launcher: PathBuf,
 }
 
@@ -52,9 +54,27 @@ fn relaunch(gui: &Path) -> Option<Relaunch> {
         command,
         display_name: DISPLAY_NAME,
         icon,
-        id: crate::constants::APP_ID,
         launcher,
     })
+}
+
+/// The AppUserModelID of a top-level window: the app ID for windows that
+/// name no logical window (settings, logs), and one of its own for every
+/// logical window, so Windows gives each its own taskbar button and badge.
+#[cfg(any(windows, test))]
+pub(crate) fn app_id(logical: Option<crate::window_ownership::LogicalWindowId>) -> String {
+    logical.map_or_else(
+        || crate::constants::APP_ID.to_owned(),
+        |id| format!("{}.window.{id}", crate::constants::APP_ID),
+    )
+}
+
+/// A marked window's handle and the AppUserModelID it carries.
+#[cfg(windows)]
+#[derive(Debug)]
+struct Marked {
+    hwnd: native::Hwnd,
+    app_id: String,
 }
 
 /// Startup's verdict on whether windows get relaunch properties, and the
@@ -64,7 +84,7 @@ pub(crate) struct Taskbar {
     #[cfg(windows)]
     relaunch: Option<Relaunch>,
     #[cfg(windows)]
-    windows: std::collections::HashMap<gpui::WindowId, native::Hwnd>,
+    windows: std::collections::HashMap<gpui::WindowId, Marked>,
 }
 
 impl Global for Taskbar {}
@@ -84,7 +104,7 @@ impl Taskbar {
         };
         let relaunch = relaunch(&gui).filter(|relaunch| relaunch.launcher.is_file());
         if relaunch.is_none() {
-            tracing::info!(gui = %gui.display(), "No {LAUNCHER_EXE} beside the GUI; windows keep the default taskbar identity");
+            tracing::info!(gui = %gui.display(), "No {LAUNCHER_EXE} beside the GUI; pinned windows open the GUI directly");
         }
         Self {
             relaunch,
@@ -100,6 +120,19 @@ impl Taskbar {
             .map(|relaunch| relaunch.launcher.as_path())
     }
 
+    /// Every AppUserModelID an open window carries, each once and sorted.
+    #[cfg(windows)]
+    pub(crate) fn app_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .windows
+            .values()
+            .map(|marked| marked.app_id.clone())
+            .collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
     #[cfg(not(windows))]
     pub(crate) fn load() -> Self {
         Self::default()
@@ -111,37 +144,46 @@ impl Taskbar {
         cx.set_global(self);
         #[cfg(windows)]
         cx.on_window_closed(|cx, id| {
-            let hwnd = cx
+            let marked = cx
                 .has_global::<Self>()
                 .then(|| cx.global_mut::<Self>().windows.remove(&id))
                 .flatten();
-            if let Some(hwnd) = hwnd {
-                native::clear(hwnd);
+            if let Some(marked) = marked {
+                native::clear(marked.hwnd);
             }
         })
         .detach();
     }
 }
 
-/// Gives a newly built top-level `window` the relaunch properties, when the
-/// launcher was found at startup.
+/// Gives a newly built top-level `window` its own AppUserModelID, and the
+/// relaunch properties when the launcher was found at startup.
 #[cfg(windows)]
-pub(crate) fn mark(window: &Window, cx: &mut App) {
-    let Some(relaunch) = cx
+pub(crate) fn mark(
+    window: &Window,
+    logical: Option<crate::window_ownership::LogicalWindowId>,
+    cx: &mut App,
+) {
+    let relaunch = cx
         .try_global::<Taskbar>()
-        .and_then(|taskbar| taskbar.relaunch.clone())
-    else {
-        return;
-    };
-    if let Some(hwnd) = native::apply(window, &relaunch) {
-        cx.global_mut::<Taskbar>()
-            .windows
-            .insert(window.window_handle().window_id(), hwnd);
+        .and_then(|taskbar| taskbar.relaunch.clone());
+    let app_id = app_id(logical);
+    if let Some(hwnd) = native::apply(window, relaunch.as_ref(), &app_id) {
+        if cx.has_global::<Taskbar>() {
+            cx.global_mut::<Taskbar>()
+                .windows
+                .insert(window.window_handle().window_id(), Marked { hwnd, app_id });
+        }
     }
 }
 
 #[cfg(not(windows))]
-pub(crate) fn mark(_window: &Window, _cx: &mut App) {}
+pub(crate) fn mark(
+    _window: &Window,
+    _logical: Option<crate::window_ownership::LogicalWindowId>,
+    _cx: &mut App,
+) {
+}
 
 /// The button itself: the attention badge and progress.
 #[cfg(windows)]

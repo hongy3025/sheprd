@@ -180,6 +180,8 @@ fn silent(silenced: &Silenced<'_>, snapshot: &ClientShellSnapshot) -> HashSet<St
 struct Badge {
     windows: HashMap<WindowId, Contribution>,
     published: Option<usize>,
+    /// Each window's own count, as Windows draws it on that window's button.
+    published_windows: HashMap<WindowId, usize>,
     /// The locale the published count was described in: Windows' taskbar
     /// speaks the count, so a language switch publishes it again.
     published_in: Option<sheprd_i18n::Locale>,
@@ -191,51 +193,80 @@ impl Global for Badge {}
 
 impl Badge {
     fn publish(&mut self) {
-        // Snapshot revisions are client-local. Agent state sequences are shared;
-        // for the same sequence, an acknowledgement wins over a stale Done dot.
-        let mut agents = HashMap::new();
-        for Shown {
-            host,
-            snapshot,
-            aside,
-        } in self.windows.values().flat_map(|window| &window.snapshots)
-        {
-            for agent in &snapshot.agents {
-                let attention = needs_user(agent.agent_status) && !aside.contains(&agent.pane_id);
-                let current = agents
-                    .entry((
-                        host.as_deref(),
-                        snapshot.boot_id.as_str(),
-                        agent.pane_id.as_str(),
-                    ))
-                    .or_insert((agent.state_change_seq, attention));
-                if agent.state_change_seq > current.0 {
-                    *current = (agent.state_change_seq, attention);
-                } else if agent.state_change_seq == current.0 {
-                    current.1 &= attention;
-                }
-            }
-        }
-        let core: HashSet<&TerminalId> = self
+        let floor = if self.preview { 2 } else { 0 };
+        let count = self.aggregate().max(floor);
+        let windows: HashMap<WindowId, usize> = self
             .windows
-            .values()
-            .flat_map(|window| &window.core)
+            .iter()
+            .map(|(window, contribution)| (*window, (count_contribution(contribution)).max(floor)))
             .collect();
-        let count = (agents.values().filter(|(_, attention)| *attention).count() + core.len())
-            .max(if self.preview { 2 } else { 0 });
         let locale = crate::i18n::shown_locale();
-        if self.published != Some(count) || self.published_in != locale {
+        let force = self.published_in != locale;
+        if self.published != Some(count) || self.published_windows != windows || force {
             // Asked on the first badge rather than at launch, so an app that
             // never needs attention never prompts.
             if count > 0 && !self.permission_requested {
                 self.permission_requested = true;
                 request_permission();
             }
-            set_native(count);
+            set_native(count, &windows, force);
             self.published = Some(count);
+            self.published_windows = windows;
             self.published_in = locale;
         }
     }
+
+    /// The count across every window, for the macOS Dock badge and tests.
+    fn aggregate(&self) -> usize {
+        let agents = attention(
+            self.windows
+                .values()
+                .flat_map(|window| window.snapshots.iter()),
+        );
+        let core: HashSet<&TerminalId> = self
+            .windows
+            .values()
+            .flat_map(|window| &window.core)
+            .collect();
+        agents + core.len()
+    }
+}
+
+/// The agents in `shown` that need the user, counted once per host, boot,
+/// and pane however many snapshots show them.
+fn attention<'a>(shown: impl Iterator<Item = &'a Shown>) -> usize {
+    // Snapshot revisions are client-local. Agent state sequences are shared;
+    // for the same sequence, an acknowledgement wins over a stale Done dot.
+    let mut agents = HashMap::new();
+    for Shown {
+        host,
+        snapshot,
+        aside,
+    } in shown
+    {
+        for agent in &snapshot.agents {
+            let attention = needs_user(agent.agent_status) && !aside.contains(&agent.pane_id);
+            let current = agents
+                .entry((
+                    host.as_deref(),
+                    snapshot.boot_id.as_str(),
+                    agent.pane_id.as_str(),
+                ))
+                .or_insert((agent.state_change_seq, attention));
+            if agent.state_change_seq > current.0 {
+                *current = (agent.state_change_seq, attention);
+            } else if agent.state_change_seq == current.0 {
+                current.1 &= attention;
+            }
+        }
+    }
+    agents.values().filter(|(_, attention)| *attention).count()
+}
+
+/// One window's own count: its snapshots deduplicated within the window,
+/// plus its herdr-core agents, which another window also counts for itself.
+fn count_contribution(contribution: &Contribution) -> usize {
+    attention(contribution.snapshots.iter()) + contribution.core.len()
 }
 
 pub(super) fn install(cx: &mut App) {
@@ -335,7 +366,7 @@ pub(super) fn sync_core(
 }
 
 #[cfg(all(not(test), target_os = "macos"))]
-fn set_native(count: usize) {
+fn set_native(count: usize, _: &HashMap<WindowId, usize>, _: bool) {
     use objc2::MainThreadMarker;
     use objc2_app_kit::NSApplication;
     use objc2_foundation::NSString;
@@ -350,13 +381,13 @@ fn set_native(count: usize) {
 }
 
 #[cfg(all(not(test), windows))]
-fn set_native(count: usize) {
-    crate::taskbar::button::set_overlay(count);
+fn set_native(_: usize, windows: &HashMap<WindowId, usize>, force: bool) {
+    crate::taskbar::button::set_overlays(windows, force);
 }
 
 // Headless tests must never initialize AppKit or change the test runner's Dock icon.
 #[cfg(test)]
-fn set_native(_: usize) {}
+fn set_native(_: usize, _: &HashMap<WindowId, usize>, _: bool) {}
 
 /// Once an app is registered with the notification center, macOS hides its
 /// Dock badge unless the badge option was authorized. GPUI requests only alert

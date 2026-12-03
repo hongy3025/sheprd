@@ -5127,11 +5127,15 @@ programs it starts (git, gh, `wsl.exe`) share its hidden console instead of
 each opening one. `sheprd.exe` stays a console program so the command line
 keeps its output, exit codes, and a shell that waits for it. When the GUI
 cannot be started, the launcher shows the error in a message box. When the
-launcher sits beside it, every Herdr window carries the AppUserModelID
-`so.pen.herdr-gpui` and relaunch properties naming the launcher
-(`src/taskbar.rs`), so pinning a running window to the taskbar pins
-`sheprd-launcher.exe` as **Sheprd**, and the pin and the running window
-share one taskbar button. The properties are cleared as each window closes. Local
+launcher sits beside it, each logical window carries its own AppUserModelID
+(`so.pen.herdr-gpui.window.<id>`) and relaunch properties naming the launcher
+(`src/taskbar.rs`), so Windows gives every window its own taskbar button and
+attention badge; reopening the same logical window reuses its identity, and
+pinning a running window pins `sheprd-launcher.exe` as **Sheprd**. Settings and
+log windows keep the app ID `so.pen.herdr-gpui`, and every window's jump list is
+published for the identity it carries. The properties are cleared as each
+window closes. macOS has one Dock icon for the app, so its badge stays one
+app-wide count. Local
 connections use the named pipe the Windows
 daemon binds, derived from the same socket path string upstream uses, so
 discovery and framing are the same code as on Unix. The pipe, and a WSL

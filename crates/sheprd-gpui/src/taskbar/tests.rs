@@ -24,9 +24,22 @@ fn relaunch_points_a_pin_at_the_launcher_beside_the_gui() {
             command: OsString::from(format!("\"{launcher}\"")),
             display_name: "Sheprd",
             icon: OsString::from(format!("{launcher},-1")),
-            id: crate::constants::APP_ID,
             launcher: PathBuf::from(launcher),
         })
+    );
+}
+
+#[test]
+fn each_logical_window_has_its_own_taskbar_identity() {
+    use crate::window_ownership::LogicalWindowId;
+    assert_eq!(app_id(None), crate::constants::APP_ID);
+    assert_eq!(
+        app_id(LogicalWindowId::from_u64(7)),
+        format!("{}.window.7", crate::constants::APP_ID)
+    );
+    assert_ne!(
+        app_id(LogicalWindowId::from_u64(1)),
+        app_id(LogicalWindowId::from_u64(2))
     );
 }
 

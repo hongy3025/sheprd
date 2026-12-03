@@ -1,5 +1,6 @@
-//! The taskbar and Start menu jump list on Windows: the checkouts of recently
-//! focused workspaces on this computer, and the devices as tasks. Windows
+//! The taskbar and Start menu jump lists on Windows: the checkouts of recently
+//! focused workspaces on this computer, and the devices as tasks. Each open
+//! window's button gets the list for the AppUserModelID it carries. Windows
 //! shows the recent ones only while "Show recently opened items in Start,
 //! Jump Lists, and File Explorer" is on, as for every app. Each entry starts
 //! `herdr-gpui.exe` with a `herdr-gpui://` link as its only argument, which
@@ -16,7 +17,7 @@ mod shell;
 #[cfg(test)]
 mod tests;
 
-use crate::{SheprdWindow, endpoint::LOCAL, link::Link, state_file};
+use crate::{SheprdWindow, constants::APP_ID, endpoint::LOCAL, link::Link, state_file};
 use gpui::{App, Global, WindowId};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -138,9 +139,9 @@ fn focused_checkout(view: &SheprdWindow) -> Option<Recent> {
 /// What the worker shares with the UI thread.
 #[derive(Default)]
 pub(crate) struct Mailbox {
-    /// The latest entries and checkouts to build and save, replacing any the
-    /// worker has not taken.
-    pub pending: Option<(Entries, Vec<Recent>)>,
+    /// The latest entries, checkouts, and AppUserModelIDs to build and save,
+    /// replacing any the worker has not taken.
+    pub pending: Option<(Entries, Vec<Recent>, Vec<String>)>,
     /// Links the user removed from the list, for the app to forget.
     pub removed: Vec<Link>,
     /// Set when the shell refused the last entries, which are then sent
@@ -151,24 +152,27 @@ pub(crate) struct Mailbox {
 /// How long a refused jump list waits before it is sent again.
 const RETRY: Duration = Duration::from_secs(30);
 
-/// Whether `entries` go to the worker: when they differ from those last
-/// sent, or once a retry after a refusal is due.
+/// Whether `entries` for `app_ids` go to the worker: when they differ from
+/// those last sent, or once a retry after a refusal is due.
 fn due(
-    published: Option<&Entries>,
+    published: Option<&(Entries, Vec<String>)>,
     entries: &Entries,
+    app_ids: &[String],
     retry: Option<Instant>,
     now: Instant,
 ) -> bool {
-    published != Some(entries) || retry.is_some_and(|at| now >= at)
+    published.is_none_or(|(published, ids)| published != entries || ids.as_slice() != app_ids)
+        || retry.is_some_and(|at| now >= at)
 }
 
-/// The app's jump list: what it shows and the worker that builds it.
+/// The jump lists: what they show and the worker that builds them.
 pub(crate) struct JumpList {
     recent: Vec<Recent>,
     /// Each window's focused checkout as last seen, so a checkout is
     /// remembered when focus moves to it, not on every poll.
     focused: HashMap<WindowId, Option<PathBuf>>,
-    published: Option<Entries>,
+    /// The entries and AppUserModelIDs last sent, so unchanged ones are not.
+    published: Option<(Entries, Vec<String>)>,
     /// When to send the entries again after the shell refused them.
     retry: Option<Instant>,
     mailbox: Arc<Mutex<Mailbox>>,
@@ -250,6 +254,15 @@ impl JumpList {
             .iter()
             .map(|endpoint| (endpoint.id.clone(), endpoint.label.clone()))
             .collect();
+        // Read before the mutable borrow: every window's button gets its own
+        // list, and a settings or log window keeps the app's.
+        let mut app_ids = cx
+            .try_global::<crate::taskbar::Taskbar>()
+            .map(crate::taskbar::Taskbar::app_ids)
+            .unwrap_or_default();
+        if app_ids.is_empty() {
+            app_ids.push(APP_ID.to_owned());
+        }
         let list = cx.global_mut::<Self>();
         if moved {
             list.focused
@@ -278,13 +291,13 @@ impl JumpList {
             })
         });
         let entries = entries(&list.recent, &devices);
-        if !due(list.published.as_ref(), &entries, list.retry, now) {
+        if !due(list.published.as_ref(), &entries, &app_ids, list.retry, now) {
             return;
         }
         list.retry = None;
-        list.published = Some(entries.clone());
+        list.published = Some((entries.clone(), app_ids.clone()));
         if let Ok(mut mailbox) = list.mailbox.lock() {
-            mailbox.pending = Some((entries, list.recent.clone()));
+            mailbox.pending = Some((entries, list.recent.clone(), app_ids));
         }
         if let Some(wake) = &list.wake {
             // Full means the worker is already due to look.

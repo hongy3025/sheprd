@@ -2,11 +2,10 @@
 //! attention, and a progress bar while a window copies files or moves work
 //! elsewhere.
 //!
-//! Every top-level window has its own taskbar button, and windows sharing the
-//! AppUserModelID are grouped into one. The grouped button shows the overlay
-//! of whichever window last set one, so the badge is applied to every window
-//! alike. The taskbar copies an overlay icon, so each is destroyed right after
-//! it is set.
+//! Each window carries its own AppUserModelID (see `taskbar.rs`), so Windows
+//! gives every window its own taskbar button. The badge is set per window:
+//! two windows can show different counts. The taskbar copies an overlay icon,
+//! so each is destroyed right after it is set.
 //!
 //! All of this runs on the UI thread, where GPUI has initialized COM (OLE) as
 //! a single-threaded apartment, so the interface is created and used there
@@ -80,7 +79,10 @@ struct State {
     /// broken shell is not asked again on every change.
     taskbar: Option<Option<ITaskbarList3>>,
     windows: HashMap<WindowId, isize>,
-    overlay: usize,
+    /// The count each window should show, whether or not its button exists yet.
+    overlays: HashMap<WindowId, usize>,
+    /// The count last set, so unchanged windows keep their icon.
+    applied: HashMap<WindowId, usize>,
     bars: HashMap<WindowId, Bar>,
 }
 
@@ -103,22 +105,28 @@ impl State {
     /// the next poll sets it again too.
     fn reapply(&mut self) {
         self.bars.clear();
-        if self.overlay == 0 {
-            return;
-        }
-        let windows: Vec<isize> = self.windows.values().copied().collect();
-        for hwnd in windows {
-            self.apply_overlay(hwnd);
+        self.applied.clear();
+        let windows: Vec<(WindowId, isize)> =
+            self.windows.iter().map(|(id, hwnd)| (*id, *hwnd)).collect();
+        for (window, hwnd) in windows {
+            if self.overlays.get(&window).is_some_and(|count| *count > 0) {
+                self.apply_overlay(window, hwnd, true);
+            }
         }
     }
 
-    fn apply_overlay(&mut self, hwnd: isize) {
-        let count = self.overlay;
+    fn apply_overlay(&mut self, window: WindowId, hwnd: isize, force: bool) {
+        let count = self.overlays.get(&window).copied().unwrap_or(0);
+        if !force && self.applied.get(&window) == Some(&count) {
+            return;
+        }
         let Some(taskbar) = self.taskbar() else {
             return;
         };
         if let Err(error) = badge::set(taskbar, HWND(hwnd as *mut _), count) {
             tracing::debug!(%error, "taskbar badge was not set");
+        } else {
+            self.applied.insert(window, count);
         }
     }
 }
@@ -160,8 +168,8 @@ pub(crate) fn track(window: &Window) {
     created::watch(HWND(hwnd as *mut _));
     STATE.with_borrow_mut(|state| {
         state.windows.insert(id, hwnd);
-        if state.overlay > 0 {
-            state.apply_overlay(hwnd);
+        if state.overlays.get(&id).is_some_and(|count| *count > 0) {
+            state.apply_overlay(id, hwnd, true);
         }
     });
 }
@@ -171,6 +179,8 @@ pub(crate) fn retain(open: &[gpui::AnyWindowHandle]) {
     let is_open = |id: &WindowId| open.iter().any(|window| window.window_id() == *id);
     STATE.with_borrow_mut(|state| {
         state.windows.retain(|id, _| is_open(id));
+        state.overlays.retain(|id, _| is_open(id));
+        state.applied.retain(|id, _| is_open(id));
         state.bars.retain(|id, _| is_open(id));
     });
 }
@@ -217,15 +227,19 @@ fn apply_progress(taskbar: &ITaskbarList3, hwnd: HWND, bar: Bar) -> Result<(), E
     Ok(())
 }
 
-/// Shows `count` on every window's taskbar button, or clears it at zero.
+/// Shows each window's count on its own taskbar button, or clears it at zero.
 /// Headless tests never reach the shell (see `app_badge::set_native`).
 #[cfg(not(test))]
-pub(crate) fn set_overlay(count: usize) {
+pub(crate) fn set_overlays(counts: &HashMap<WindowId, usize>, force: bool) {
     STATE.with_borrow_mut(|state| {
-        state.overlay = count;
-        let windows: Vec<isize> = state.windows.values().copied().collect();
-        for hwnd in windows {
-            state.apply_overlay(hwnd);
+        state.overlays = counts.clone();
+        let windows: Vec<(WindowId, isize)> = state
+            .windows
+            .iter()
+            .map(|(id, hwnd)| (*id, *hwnd))
+            .collect();
+        for (window, hwnd) in windows {
+            state.apply_overlay(window, hwnd, force);
         }
     });
 }

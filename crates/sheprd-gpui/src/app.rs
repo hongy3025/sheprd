@@ -184,7 +184,7 @@ fn open_window_at(
             ..Default::default()
         },
         |window, cx| {
-            crate::taskbar::mark(window, cx);
+            crate::taskbar::mark(window, pending_id, cx);
             cx.new(|cx| {
                 let mut view = SheprdWindow::new(
                     target,
