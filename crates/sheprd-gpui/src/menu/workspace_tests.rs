@@ -10,6 +10,7 @@ mod custom_commands;
 mod dialog_layout;
 mod dispatch;
 mod en_xa;
+mod favorite;
 mod issues;
 // Only POSIX clients script other hosts, so only they dispatch.
 #[cfg(any(target_os = "linux", target_os = "macos"))]

@@ -28,6 +28,7 @@ impl Label {
     pub(crate) const EXPAND_GROUP: Self = Self::new("worktree-popover-expand-group");
     pub(crate) const FAN_OUT: Self = Self::new("worktree-popover-fan-out");
     pub(crate) const FAN_OUT_COMPARISON: Self = Self::new("worktree-popover-fan-out-comparison");
+    pub(crate) const FAVORITE: Self = Self::new("worktree-popover-favorite");
     pub(crate) const GO_TO_TELEPORTED: Self = Self::new("worktree-popover-go-to-teleported");
     pub(crate) const MOVE_TO_WINDOW: Self = Self::new("worktree-popover-move-to-window");
     pub(crate) const MUTE: Self = Self::new("worktree-popover-mute");
@@ -518,22 +519,22 @@ impl SheprdWindow {
             ),
         };
         let label_selector = format!("workspace-menu-label-{}", label.english());
-        div()
+        let disabled = self.workspace_action_disabled(action);
+        let row = div()
             .id(id)
             .debug_selector(move || selector.clone())
             .role(Role::MenuItem)
             .aria_label(spoken)
-            .when(selected, |row| row.aria_active_descendant())
+            .when(selected, |row| row.aria_active_descendant());
+        crate::accessibility::disabled(row, disabled)
             .mx(px(2.))
             .min_h(px(self.config.ui.line_height() + 12.))
             .px(px(ROW_INSET))
             .flex()
             .items_center()
             .gap(px(ROW_GAP))
-            .cursor_pointer()
             .rounded(px(crate::config::corners::CONTROL))
             .when(selected, |row| row.bg(rgb(theme.active)))
-            .on_hover(Self::workspace_hover(action, cx))
             .child(leading_icon_for(
                 action,
                 label,
@@ -611,10 +612,17 @@ impl SheprdWindow {
                     )
                 },
             )
-            .on_click(cx.listener(move |this, _, window, cx| {
-                cx.stop_propagation();
-                this.activate_workspace_menu(action, window, cx);
-            }))
+            .map(|row| {
+                if disabled {
+                    return row.opacity(0.4);
+                }
+                row.cursor_pointer()
+                    .on_hover(Self::workspace_hover(action, cx))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.activate_workspace_menu(action, window, cx);
+                    }))
+            })
     }
 
     /// The destructive action, full width and red, apart from the tiles so it

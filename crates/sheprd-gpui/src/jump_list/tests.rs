@@ -111,13 +111,18 @@ fn windows_with_different_device_orders_publish_the_same_list() {
 fn refused_entries_are_sent_again_once_the_retry_is_due() {
     let now = Instant::now();
     let list = entries(&[recent("C:/repo")], &[]);
+    let ids = vec![APP_ID.to_owned()];
     // New entries always go.
-    assert!(due(None, &list, None, now));
+    assert!(due(None, &list, &ids, None, now));
     // The same entries do not, unless the shell refused them.
-    assert!(!due(Some(&list), &list, None, now));
-    assert!(!due(Some(&list), &list, Some(now + RETRY), now));
-    assert!(due(Some(&list), &list, Some(now), now));
+    let sent = (list.clone(), ids.clone());
+    assert!(!due(Some(&sent), &list, &ids, None, now));
+    assert!(!due(Some(&sent), &list, &ids, Some(now + RETRY), now));
+    assert!(due(Some(&sent), &list, &ids, Some(now), now));
     // Changed entries do not wait for the retry.
     let other = entries(&[recent("C:/other")], &[]);
-    assert!(due(Some(&list), &other, Some(now + RETRY), now));
+    assert!(due(Some(&sent), &other, &ids, Some(now + RETRY), now));
+    // A window opening or closing adds or removes a button to publish for.
+    let more = vec![APP_ID.to_owned(), "so.pen.herdr-gpui.window.7".to_owned()];
+    assert!(due(Some(&sent), &list, &more, Some(now + RETRY), now));
 }

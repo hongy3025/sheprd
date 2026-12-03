@@ -74,24 +74,24 @@ enum Error {
     Store(#[source] windows::core::Error),
 }
 
-/// Sets `relaunch` on `window` and returns its handle, so the properties can
-/// be cleared before it closes. A failure is logged and leaves the window
-/// with the default identity, so a pin opens `herdr-gpui.exe` as before.
-pub(super) fn apply(window: &Window, relaunch: &Relaunch) -> Option<Hwnd> {
+/// Sets `app_id` and, when the launcher is installed, `relaunch` on `window`,
+/// and returns its handle, so the properties can be cleared before it closes.
+/// A failure is logged and leaves the window with the default identity.
+pub(super) fn apply(window: &Window, relaunch: Option<&Relaunch>, app_id: &str) -> Option<Hwnd> {
     let hwnd = match hwnd(window) {
         Ok(hwnd) => hwnd,
         Err(error) => {
             warn(
                 &error,
-                "Unable to find the window's Win32 handle; pinning it pins herdr-gpui.exe", // i18n: data
+                "Unable to find the window's Win32 handle; it shares the app's taskbar button", // i18n: data
             );
             return None;
         }
     };
-    if let Err(error) = set(hwnd, relaunch) {
+    if let Err(error) = set(hwnd, relaunch, app_id) {
         warn(
             &error,
-            "Unable to set the window's taskbar relaunch properties; pinning it pins herdr-gpui.exe", // i18n: data
+            "Unable to set the window's taskbar identity; it shares the app's taskbar button", // i18n: data
         );
     }
     Some(hwnd)
@@ -136,22 +136,31 @@ fn hwnd(window: &Window) -> Result<Hwnd, Error> {
 }
 
 #[allow(unsafe_code)]
-fn set(hwnd: Hwnd, relaunch: &Relaunch) -> Result<(), Error> {
+fn set(hwnd: Hwnd, relaunch: Option<&Relaunch>, app_id: &str) -> Result<(), Error> {
     let store = open(hwnd)?;
-    let values = [
-        relaunch.command.as_os_str(),
-        OsStr::new(relaunch.display_name),
-        relaunch.icon.as_os_str(),
-        OsStr::new(relaunch.id),
-    ];
-    for ((key, property), value) in KEYS.iter().zip(values) {
-        let failed = |source| Error::Property { property, source };
-        let value = lpwstr(value).map_err(failed)?;
-        // SAFETY: `key` points to a constant and `value` to a live VT_LPWSTR
-        // PROPVARIANT; both are only read during the call, which stores its
-        // own copy, and are dropped after it returns.
-        unsafe { store.SetValue(key, &value) }.map_err(failed)?;
+    if let Some(relaunch) = relaunch {
+        let values = [
+            relaunch.command.as_os_str(),
+            OsStr::new(relaunch.display_name),
+            relaunch.icon.as_os_str(),
+        ];
+        for ((key, property), value) in KEYS[..3].iter().zip(values) {
+            let failed = |source| Error::Property { property, source };
+            let value = lpwstr(value).map_err(failed)?;
+            // SAFETY: `key` points to a constant and `value` to a live VT_LPWSTR
+            // PROPVARIANT; both are only read during the call, which stores its
+            // own copy, and are dropped after it returns.
+            unsafe { store.SetValue(key, &value) }.map_err(failed)?;
+        }
     }
+    // The ID goes last: the shell ignores a window's relaunch properties
+    // unless it has an explicit AppUserModelID, and setting the ID regroups
+    // the window.
+    let (key, property) = &KEYS[3];
+    let failed = |source| Error::Property { property, source };
+    let value = lpwstr(OsStr::new(app_id)).map_err(failed)?;
+    // SAFETY: as above; the ID is the last property set.
+    unsafe { store.SetValue(key, &value) }.map_err(failed)?;
     Ok(())
 }
 

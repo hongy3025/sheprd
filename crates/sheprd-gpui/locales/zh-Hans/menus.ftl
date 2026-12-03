@@ -22,6 +22,12 @@ menus-reopen-closed-tab = 重新打开已关闭的标签页
 menus-rename-window = 重命名窗口…
 menus-delete-window = 销毁窗口…
 
+menus-favorites = 收藏夹
+menus-favorites-empty = 暂无收藏
+menus-favorites-save-failed = 无法保存收藏夹：{ $error }
+menus-favorites-disconnected = 未连接，无法新建 Space
+menus-favorites-open-operation = 打开收藏的 Space
+
 menus-edit = 编辑
 menus-cut = 剪切
 menus-copy = 拷贝

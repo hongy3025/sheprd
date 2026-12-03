@@ -65,6 +65,13 @@ pub(crate) struct RunCommand {
     pub(crate) command: Command,
 }
 
+/// Opens a new Space in the folder a Favorites menu item names.
+#[derive(Clone, PartialEq, serde::Deserialize, Action)]
+#[action(no_json)]
+pub(crate) struct OpenFavoriteSpace {
+    pub(crate) path: String,
+}
+
 #[derive(Clone, PartialEq, serde::Deserialize, Action)]
 #[action(no_json)]
 pub(crate) struct ActivateLogicalWindow {

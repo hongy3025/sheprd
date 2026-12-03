@@ -39,6 +39,9 @@ link_handlers = []
 # Opt-in existing herdr-plugin.toml link actions, with per-host enable and
 # manifest platform filtering. No build/startup/event hooks are imported.
 link_plugins = []
+# Folders the Favorites menu opens a new Space in. The workspace menu's
+# Favorite action adds them.
+# favorite_spaces = ["/home/me/api", "C:\\src\\web"]
 # Themes starred in the Color Scheme picker, listed above the rest. The
 # picker's star button keeps this list in config-gpui.local.toml.
 # favorite_themes = ["Nord", "Catppuccin Mocha"]

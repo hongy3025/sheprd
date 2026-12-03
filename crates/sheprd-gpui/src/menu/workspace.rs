@@ -5,6 +5,7 @@
 // i18n: migrated
 mod custom_commands;
 mod dispatch;
+mod favorite;
 mod kept;
 mod kept_worktrees;
 mod move_to_window;
@@ -16,11 +17,11 @@ mod reuse;
 mod sandbox_images;
 mod scripts;
 
-pub(crate) use move_to_window::group_for as space_group_for;
 pub(super) use kept_worktrees::Ask;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub(crate) use kept_worktrees::Landing as KeptLanding;
 pub(crate) use kept_worktrees::{KeptDone, remove_kept_checkout_on};
+pub(crate) use move_to_window::group_for as space_group_for;
 
 use super::{Page, WorkspaceAction, WorkspaceMenuAction, state::Deletion};
 use crate::window_ownership::SpaceGroup;
@@ -51,6 +52,8 @@ pub(crate) struct WorkspaceTarget {
     /// Who carries out what the menu asks: Herdr 1's daemon, or the app for
     /// a workspace it keeps for Herdr 2 (`kept.rs`).
     pub(super) keeper: sheprd_session::Keeper,
+    /// The folder the workspace's new terminals start in, when it names one.
+    pub(super) folder: Option<String>,
     /// Whether the user muted the workspace's notifications when the menu
     /// opened, which picks what the toggle in its header does.
     pub(super) muted: bool,
@@ -99,6 +102,8 @@ impl WorkspaceTarget {
             base: None,
             source: Source::of(workspace),
             keeper: sheprd_session::Keeper::Herdr1,
+            folder: Some(workspace.new_workspace_cwd.clone())
+                .filter(|folder| !folder.trim().is_empty()),
             muted: false,
             move_group: None,
         }
@@ -704,6 +709,7 @@ impl SheprdWindow {
             items.push((WorkspaceMenuAction::MoveToWindow, Label::MOVE_TO_WINDOW));
         }
         items.push((Dialog(WorkspaceAction::Close), target.close_label()));
+        items.push((WorkspaceMenuAction::Favorite, Label::FAVORITE));
         if self.checkpoint_checkout().is_some() {
             items.push((WorkspaceMenuAction::Checkpoints, Label::CHECKPOINTS));
         }
@@ -942,6 +948,7 @@ impl SheprdWindow {
         let mut actions: Vec<_> = self
             .workspace_items()
             .into_iter()
+            .filter(|(action, _)| !self.workspace_action_disabled(*action))
             .map(|(action, _)| action)
             .collect();
         if self.pr_profile().is_some() && self.menu.pr.value.is_some() {
@@ -981,6 +988,7 @@ impl SheprdWindow {
             WorkspaceMenuAction::ClearTeleported => self.clear_teleport_mark(window, cx),
             WorkspaceMenuAction::Checkpoints => self.open_checkpoints(window, cx),
             WorkspaceMenuAction::FanOut => self.open_fan_out(window, cx),
+            WorkspaceMenuAction::Favorite => self.favorite_workspace(window, cx),
             WorkspaceMenuAction::MoveToWindow => {
                 self.open_move_to_window(window, cx);
             }

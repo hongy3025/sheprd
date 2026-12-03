@@ -122,7 +122,15 @@ fn qa_menu_shows_only_with_its_feature_flag() {
             .map(|menu| menu.name.to_string())
             .collect()
     };
-    let mut expected = vec!["Sheprd", "File", "Edit", "View", "Terminal", "Window"];
+    let mut expected = vec![
+        "Sheprd",
+        "File",
+        "Edit",
+        "View",
+        "Favorites",
+        "Terminal",
+        "Window",
+    ];
     assert_eq!(names(&config), expected);
     config.features.qa_menu = true;
     expected.push("QA");
@@ -427,8 +435,9 @@ fn hide_and_minimize_are_macos_only() {
     );
 }
 
-/// View > Tab Layout lists every tab layout and checks the one in use.
 mod chat_layout;
+mod favorites;
+/// View > Tab Layout lists every tab layout and checks the one in use.
 mod tab_layout;
 
 mod en_xa;

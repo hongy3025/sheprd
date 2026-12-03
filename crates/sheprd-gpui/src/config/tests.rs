@@ -25,6 +25,7 @@ mod device_theme;
 mod diagnostic_text;
 mod discovery;
 mod edit;
+mod favorite_spaces;
 mod favorite_themes;
 mod features;
 mod finished_notifications;

@@ -9,7 +9,7 @@
 #![allow(unsafe_code)]
 
 use super::{Entries, Item, Mailbox, Saved};
-use crate::{constants::APP_ID, link::Link, state_file};
+use crate::{link::Link, state_file};
 use std::{
     path::Path,
     sync::{Mutex, mpsc},
@@ -73,23 +73,37 @@ pub(super) fn run(
     }
     let _apartment = Apartment;
     for () in wake {
-        let Some((entries, mut recent)) = mailbox
+        let Some((entries, mut recent, app_ids)) = mailbox
             .lock()
             .ok()
             .and_then(|mut mailbox| mailbox.pending.take())
         else {
             continue;
         };
-        let removed = match publish(&entries, exe) {
-            Ok(removed) => removed,
-            Err(error) => {
-                tracing::warn!(error = ?error, "Cannot update the jump list; trying again later");
-                if let Ok(mut mailbox) = mailbox.lock() {
-                    mailbox.failed = true;
+        let mut removed = Vec::new();
+        let mut refused = false;
+        for app_id in &app_ids {
+            match publish(&entries, exe, app_id) {
+                Ok(links) => {
+                    for link in links {
+                        if !removed.contains(&link) {
+                            removed.push(link);
+                        }
+                    }
                 }
-                continue;
+                Err(error) => {
+                    tracing::warn!(%error, app_id = %app_id, "Cannot update the jump list; trying again later");
+                    refused = true;
+                    break;
+                }
             }
-        };
+        }
+        if refused {
+            if let Ok(mut mailbox) = mailbox.lock() {
+                mailbox.failed = true;
+            }
+            continue;
+        }
         if !removed.is_empty() {
             recent.retain(|entry| {
                 !removed.contains(&Link::Open {
@@ -110,14 +124,14 @@ pub(super) fn run(
 
 /// Replaces the jump list, leaving out what the user removed from it since
 /// the last one, as the shell requires; returns those links.
-fn publish(entries: &Entries, exe: &Path) -> Result<Vec<Link>, Error> {
+fn publish(entries: &Entries, exe: &Path, app_id: &str) -> Result<Vec<Link>, Error> {
     // SAFETY: the documented class and interface pair, in this thread's
     // apartment.
     let list: ICustomDestinationList =
         unsafe { CoCreateInstance(&DestinationList, None, CLSCTX_INPROC_SERVER)? };
-    // SAFETY: the ID outlives the call; it must match the process's and the
+    // SAFETY: the ID outlives the call; it must match the window's and the
     // shortcuts' AppUserModelID for the list to show on that button.
-    unsafe { list.SetAppID(&HSTRING::from(APP_ID))? };
+    unsafe { list.SetAppID(&HSTRING::from(app_id))? };
     let mut slots = 0;
     // SAFETY: `slots` lives across the call; the list is committed or
     // abandoned (on drop) below.

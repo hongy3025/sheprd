@@ -12,6 +12,7 @@ mod holds;
 mod locale;
 mod mutes;
 mod permission;
+mod windows;
 
 /// An endpoint for contributions made by hand, living as long as the test.
 fn local() -> &'static Endpoint {
