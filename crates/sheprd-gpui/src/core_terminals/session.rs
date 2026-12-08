@@ -93,15 +93,16 @@ impl SheprdWindow {
         }
         if let Some(store) = cx.try_global::<Store>() {
             for scope in self.remote_core_scopes(store) {
+                let host_scope = scope.host_scope();
                 let shown_folder = self
                     .core_terminals
                     .shown
                     .as_ref()
                     .filter(|(tab, _)| {
-                        self.core_terminals.host_of(*tab) == super::Host::Remote(scope.clone())
+                        self.core_terminals.host_of(*tab) == super::Host::Remote(host_scope.clone())
                     })
                     .and_then(|_| self.shown_core_folder());
-                if let Some(remote) = self.core_terminals.remote.get_mut(&scope) {
+                if let Some(remote) = self.core_terminals.remote.get_mut(&host_scope) {
                     let mut folders: Vec<_> = store
                         .kept_workspaces(&scope)
                         .filter(|workspace| !workspace.cwd.is_empty())
@@ -150,7 +151,7 @@ impl SheprdWindow {
             .filter(|scope| {
                 store.kept_workspaces(scope).next().is_some()
                     || self.core_terminals.shown.as_ref().is_some_and(|(tab, _)| {
-                        self.core_terminals.host_of(*tab) == super::Host::Remote(scope.clone())
+                        self.core_terminals.host_of(*tab) == super::Host::Remote(scope.host_scope())
                     })
             })
             .collect()

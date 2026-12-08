@@ -53,6 +53,129 @@ fn remote_git_metadata_never_uses_the_same_local_path(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn refresh_polls_remote_kept_workspace_checkout_from_host_scope(cx: &mut TestAppContext) {
+    let (view, cx) = window(cx, false);
+    let checkout = tempfile::tempdir().unwrap();
+    let initialized = std::process::Command::new("git")
+        .args(["init", "--quiet", "--initial-branch=fixture"])
+        .arg(checkout.path())
+        .status()
+        .unwrap();
+    assert!(initialized.success(), "could not initialize Git fixture");
+    let folder = checkout.path().to_string_lossy().into_owned();
+
+    cx.update(|_, cx| {
+        Store::default().install(cx);
+        view.update(cx, |view, cx| {
+            view.core_terminals.set_remote_hub_for_test(
+                scope(),
+                ConnectTarget::Local,
+                crate::core_terminals::Hub::with_join(|_| {
+                    Err(crate::core_terminals::Error::NotBundled)
+                }),
+            );
+            let workspace_scope = space_scope();
+            let workspace = Store::update(cx, |store| {
+                store
+                    .keep_workspace(&workspace_scope, "fixture", &folder, false)
+                    .unwrap()
+            });
+
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                view.refresh_core_session(cx);
+                let checkout = view.sessions(1).core.is_some_and(|session| {
+                    session.workspace(&workspace).is_some_and(|workspace| {
+                        workspace.branch.as_deref() == Some("fixture")
+                            && workspace.worktree.is_some()
+                    })
+                });
+                if checkout {
+                    break;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "remote checkout was not populated by session refresh"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        });
+    });
+}
+
+#[gpui::test]
+fn refresh_polls_a_shown_remote_checkout_without_a_kept_workspace(cx: &mut TestAppContext) {
+    let (view, cx) = window(cx, false);
+    let checkout = tempfile::tempdir().unwrap();
+    let initialized = std::process::Command::new("git")
+        .args(["init", "--quiet", "--initial-branch=fixture"])
+        .arg(checkout.path())
+        .status()
+        .unwrap();
+    assert!(initialized.success(), "could not initialize Git fixture");
+    let folder = checkout.path().to_string_lossy().into_owned();
+
+    cx.update(|_, cx| {
+        Store::default().install(cx);
+        view.update(cx, |view, cx| {
+            let tab = crate::browser::TabId::test(99);
+            let terminal = TerminalId::new("shown").unwrap();
+            view.core_terminals.set_remote_hub_for_test(
+                scope(),
+                ConnectTarget::Local,
+                crate::core_terminals::Hub::with_join(|_| {
+                    Err(crate::core_terminals::Error::NotBundled)
+                }),
+            );
+            view.core_terminals.tabs.insert(
+                tab,
+                crate::core_terminals::TabPanes::new(
+                    Host::Remote(scope()),
+                    Panes::single(terminal.clone()),
+                    false,
+                ),
+            );
+            view.core_terminals.shown = Some((tab, terminal.clone()));
+            view.core_terminals
+                .remote
+                .get_mut(&scope())
+                .unwrap()
+                .infos
+                .insert(sheprd_backend::TerminalInfo {
+                    agent: sheprd_client::protocol::AgentStatus::Unknown,
+                    cwd: Some(folder.clone().into()),
+                    foreground: None,
+                    id: terminal,
+                    labels: Default::default(),
+                    name: None,
+                    reporter: None,
+                    state: sheprd_backend::RunState::Running,
+                    title: None,
+                });
+
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                view.refresh_core_session(cx);
+                let checkout = view
+                    .core_terminals
+                    .remote
+                    .get(&scope())
+                    .and_then(|remote| remote.checkouts.get(&folder))
+                    .is_some_and(|identity| identity.branch.as_deref() == Some("fixture"));
+                if checkout {
+                    break;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "shown remote checkout was not populated by session refresh"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        });
+    });
+}
+
+#[gpui::test]
 fn an_edited_destination_cannot_land_work_on_its_replacement(cx: &mut TestAppContext) {
     let (view, cx) = window(cx, false);
     view.update(cx, |view, cx| {
