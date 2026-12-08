@@ -18,8 +18,24 @@ const REMOTE: &str = "ssh:box";
 mod pull_requests;
 mod worktrees;
 
+fn endpoint() -> crate::endpoint::Endpoint {
+    crate::endpoint::Endpoint::new(
+        REMOTE.into(),
+        "Box".into(),
+        ConnectTarget::Ssh {
+            target: "box".into(),
+            session: "work".into(),
+        },
+        true,
+    )
+}
+
 fn scope() -> Scope {
     Scope::endpoint(REMOTE)
+}
+
+fn space_scope() -> Scope {
+    crate::browser::workspace_scope(&endpoint(), sheprd_session::Keeper::App).unwrap()
 }
 
 fn env<'a>(spawn: &'a Spawn, name: &str) -> Option<&'a str> {
@@ -40,15 +56,7 @@ fn window(
     cx.add_window_view(|window, cx| {
         let mut view = fixture_window(window, cx);
         view.config.herdr_2_terminals = true;
-        let mut remote = crate::endpoint::Endpoint::new(
-            REMOTE.into(),
-            "Box".into(),
-            ConnectTarget::Ssh {
-                target: "box".into(),
-                session: "work".into(),
-            },
-            true,
-        );
+        let mut remote = endpoint();
         if herdr_1 {
             let mut live = view.live.clone();
             let snapshot = Arc::make_mut(live.snapshot.as_mut().unwrap());
@@ -74,7 +82,7 @@ fn spawn_for(view: &Entity<SheprdWindow>, cx: &mut VisualTestContext, workspace:
     let mut spawn = Spawn::default();
     view.update(cx, |view, cx| {
         let purpose = Purpose::Tab {
-            scope: scope(),
+            scope: space_scope(),
             workspace: workspace.into(),
         };
         view.give_core_context(&purpose, &Host::Remote(scope()), &mut spawn, cx)
@@ -110,8 +118,8 @@ fn a_saved_host_keeps_herdr_2_workspaces_of_its_own(cx: &mut TestAppContext) {
                 .is_none_or(|local| local.workspace(&id).is_none())
         );
         let store = cx.global::<Store>();
-        assert_eq!(store.in_workspace(&scope(), &id).count(), 1);
-        assert!(store.kept_workspace(&scope(), &id).is_some());
+        assert_eq!(store.in_workspace(&space_scope(), &id).count(), 1);
+        assert!(store.kept_workspace(&space_scope(), &id).is_some());
     });
     // A new tab there starts in the workspace's folder on that host, and
     // names no Herdr workspace: none holds it.
@@ -177,7 +185,7 @@ fn a_saved_host_without_herdr_1_keeps_a_workspace_with_a_shell(cx: &mut TestAppC
         let store = cx.global::<Store>();
         assert!(
             store
-                .kept_workspace(&scope(), crate::core_terminals::WORKSPACE)
+                .kept_workspace(&space_scope(), crate::core_terminals::WORKSPACE)
                 .is_some()
         );
         // Its first shell waits for that host's core.

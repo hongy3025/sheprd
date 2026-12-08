@@ -185,7 +185,7 @@ fn an_unready_or_covered_pane_keeps_navigating(cx: &mut gpui::TestAppContext) {
             tokens: Vec::new(),
             worktree: None,
         });
-        let scope = crate::browser::scope(&view.endpoints[0]);
+        let scope = crate::browser::workspace_scope(&view.endpoints[0], Keeper::App).unwrap();
         view.set_core_session(scope, session);
         assert!(view.focus_kept_workspace(KEPT, cx));
         assert_eq!(

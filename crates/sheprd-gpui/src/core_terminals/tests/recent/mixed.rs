@@ -29,6 +29,16 @@ fn mixed(
             *view.endpoints[0].connection.inbox.lock().unwrap() = view.live.clone();
             window.focus(&view.focus, cx);
             view.observe_recent_focus(window, cx);
+            let scope =
+                crate::browser::workspace_scope(&view.endpoints[0], sheprd_session::Keeper::App)
+                    .unwrap();
+            Store::update(cx, |store| {
+                assert!(store.keep_default(&scope, WORKSPACE, "Core"));
+            });
+            view.refresh_core_session(cx);
+            assert!(view.focus_kept_workspace(WORKSPACE, cx));
+            assert!(Store::update(cx, |store| store.move_to_workspace(tab, WORKSPACE)));
+            view.refresh_core_session(cx);
             view.show_core_pane(tab, &id("t1"), window, cx);
             view.observe_recent_focus(window, cx);
             assert!(view.input_ready());
@@ -116,6 +126,7 @@ fn second_workspace(view: &Entity<SheprdWindow>, cx: &mut VisualTestContext) {
             let group = view.active_group().unwrap();
             view.ensure_layout().unwrap().follow_terminal(group);
             window.focus(&view.focus, cx);
+            view.leave_kept_workspace();
             view.observe_recent_focus(window, cx);
             let snapshot = Arc::make_mut(view.live.snapshot.as_mut().unwrap());
             snapshot.focused_workspace_id = Some("w2".into());
@@ -129,6 +140,10 @@ fn second_workspace(view: &Entity<SheprdWindow>, cx: &mut VisualTestContext) {
 #[gpui::test]
 fn coalesced_workspace_completion_cannot_confirm_a_core_pane_never_shown(cx: &mut TestAppContext) {
     let (view, cx, tab, mut peer) = mixed(cx);
+    cx.update(|_, cx| {
+        assert!(Store::update(cx, |store| store.move_to_workspace(tab, "w1")));
+        view.update(cx, |view, cx| view.refresh_core_session(cx));
+    });
     second_workspace(&view, cx);
     cx.update(|window, cx| {
         window.draw(cx).clear(cx);

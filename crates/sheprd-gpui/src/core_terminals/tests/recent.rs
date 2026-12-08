@@ -1,4 +1,6 @@
-use super::commands::{id, run, window_with_split};
+use super::commands::{
+    id, run, window_with_core_split as window_with_split, window_with_core_workspace_split,
+};
 use crate::{
     browser::{Shown, Store},
     controls::Command,
@@ -41,7 +43,7 @@ fn core_only_recent_commands_toggle_without_an_intervening_poll(cx: &mut TestApp
 
 #[gpui::test]
 fn local_recent_panes_ignore_an_unrelated_herdr_activation(cx: &mut TestAppContext) {
-    let (view, cx, tab) = window_with_split(cx, &["t1", "t2"]);
+    let (view, cx, tab) = window_with_core_workspace_split(cx, &["t1", "t2"]);
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
             view.show_core_pane(tab, &id("t1"), window, cx);
@@ -68,7 +70,7 @@ fn local_recent_panes_ignore_an_unrelated_herdr_activation(cx: &mut TestAppConte
 
 #[gpui::test]
 fn held_core_cycle_commits_only_its_final_selection(cx: &mut TestAppContext) {
-    let (view, cx, tab) = window_with_split(cx, &["t1", "t2", "t3", "t4"]);
+    let (view, cx, tab) = window_with_core_workspace_split(cx, &["t1", "t2", "t3", "t4"]);
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
             view.show_core_pane(tab, &id("t1"), window, cx)
@@ -105,7 +107,7 @@ fn held_core_cycle_commits_only_its_final_selection(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn rapid_core_click_is_observed_at_the_next_command(cx: &mut TestAppContext) {
-    let (view, cx, tab) = window_with_split(cx, &["t1", "t2", "t3"]);
+    let (view, cx, tab) = window_with_core_workspace_split(cx, &["t1", "t2", "t3"]);
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
             view.show_core_pane(tab, &id("t1"), window, cx);
@@ -187,7 +189,7 @@ fn fallback_shell_and_a_tab_share_recent_history(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_stale_core_destination_is_skipped(cx: &mut TestAppContext) {
-    let (view, cx, tab) = window_with_split(cx, &["t1", "t2", "t3"]);
+    let (view, cx, tab) = window_with_core_workspace_split(cx, &["t1", "t2", "t3"]);
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
             view.show_core_pane(tab, &id("t1"), window, cx)
@@ -214,7 +216,7 @@ fn a_stale_core_destination_is_skipped(cx: &mut TestAppContext) {
 #[gpui::test]
 fn core_composition_keeps_the_recent_command_on_its_pane(cx: &mut TestAppContext) {
     use gpui::EntityInputHandler;
-    let (view, cx, tab) = window_with_split(cx, &["t1", "t2"]);
+    let (view, cx, tab) = window_with_core_workspace_split(cx, &["t1", "t2"]);
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
             view.show_core_pane(tab, &id("t1"), window, cx)

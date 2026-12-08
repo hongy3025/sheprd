@@ -50,7 +50,9 @@ fn explicit_shell_selection_survives_the_kept_workspace_reveal(cx: &mut TestAppC
                     cx,
                 )
                 .unwrap();
-            let scope = crate::browser::scope(&view.endpoints[0]);
+            let scope =
+                crate::browser::workspace_scope(&view.endpoints[0], sheprd_session::Keeper::App)
+                    .unwrap();
             let tab = cx
                 .global::<Store>()
                 .in_workspace(&scope, &workspace)

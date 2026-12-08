@@ -73,7 +73,7 @@ fn a_herdr_2_agent_is_listed_and_stepped_to_with_herdr_1_agents(cx: &mut gpui::T
         })
         .unwrap();
     let tab = view.read_with(cx, |view, cx| {
-        let scope = crate::browser::scope(&view.endpoints[0]);
+        let scope = crate::browser::workspace_scope(&view.endpoints[0], Keeper::App).unwrap();
         cx.global::<Store>()
             .in_workspace(&scope, &workspace)
             .next()
@@ -134,7 +134,7 @@ fn an_agent_in_a_tab_not_restored_yet_gets_its_own_pane(cx: &mut gpui::TestAppCo
         })
         .unwrap();
     let tab = view.read_with(cx, |view, cx| {
-        let scope = crate::browser::scope(&view.endpoints[0]);
+        let scope = crate::browser::workspace_scope(&view.endpoints[0], Keeper::App).unwrap();
         cx.global::<Store>()
             .in_workspace(&scope, &workspace)
             .next()

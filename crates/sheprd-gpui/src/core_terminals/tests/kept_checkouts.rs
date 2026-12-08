@@ -122,7 +122,9 @@ fn mods_follow_the_tab_shown_in_a_kept_workspace(cx: &mut TestAppContext) {
     // As each window tick does once the tab is open.
     cx.update(|_, cx| view.update(cx, |view, cx| view.refresh_core_session(cx)));
     view.read_with(cx, |view, cx| {
-        let scope = crate::browser::scope(&view.endpoints[0]);
+        let scope =
+            crate::browser::workspace_scope(&view.endpoints[0], sheprd_session::Keeper::App)
+                .unwrap();
         let tab = cx
             .global::<crate::browser::Store>()
             .in_workspace(&scope, &id)

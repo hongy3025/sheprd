@@ -179,7 +179,7 @@ impl SheprdWindow {
         } else {
             self.core_terminals
                 .remote
-                .get(scope)
+                .get(&scope.host_scope())
                 .map(|remote| &remote.checkouts)
         };
         let host = super::Host::of(scope);

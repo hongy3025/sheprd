@@ -51,7 +51,9 @@ fn kept_chips(view: &Entity<SheprdWindow>, cx: &mut VisualTestContext) -> (Strin
     });
     let id = id.unwrap();
     view.update(cx, |view, _| {
-        let scope = crate::browser::scope(&view.endpoints[0]);
+        let scope =
+            crate::browser::workspace_scope(&view.endpoints[0], sheprd_session::Keeper::App)
+                .unwrap();
         view.listening_ports
             .seed(Host::Local, parse("L 10 *:5173 node\nC 10 t1\n").unwrap());
         view.listening_ports.place_terminals(vec![(

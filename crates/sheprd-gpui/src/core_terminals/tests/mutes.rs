@@ -117,7 +117,9 @@ fn closing_a_kept_workspace_forgets_its_mutes(cx: &mut TestAppContext) {
     let (view, cx, _) = window_with_split(cx, &["t1"]);
     cx.update(|window, cx| {
         view.update(cx, |view, cx| {
-            let (scope, _) = view.browser_key().unwrap();
+            let scope =
+                crate::browser::workspace_scope(&view.endpoints[0], sheprd_session::Keeper::App)
+                    .unwrap();
             let (workspace, tab) = Store::update(cx, |store| {
                 let workspace = store.keep_workspace(&scope, "kept", "", false).unwrap();
                 let tab = store.open(scope.clone(), &workspace, None, None).unwrap();

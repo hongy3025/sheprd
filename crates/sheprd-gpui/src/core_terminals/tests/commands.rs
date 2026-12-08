@@ -31,15 +31,55 @@ pub(super) fn window_with_split<'a>(
     cx: &'a mut TestAppContext,
     names: &[&str],
 ) -> (Entity<SheprdWindow>, &'a mut VisualTestContext, TabId) {
+    window_with_split_in(cx, names, false, false)
+}
+
+pub(super) fn window_with_core_split<'a>(
+    cx: &'a mut TestAppContext,
+    names: &[&str],
+) -> (Entity<SheprdWindow>, &'a mut VisualTestContext, TabId) {
+    window_with_split_in(cx, names, true, false)
+}
+
+pub(super) fn window_with_core_workspace_split<'a>(
+    cx: &'a mut TestAppContext,
+    names: &[&str],
+) -> (Entity<SheprdWindow>, &'a mut VisualTestContext, TabId) {
+    window_with_split_in(cx, names, true, true)
+}
+
+fn window_with_split_in<'a>(
+    cx: &'a mut TestAppContext,
+    names: &[&str],
+    core_scope: bool,
+    core_workspace: bool,
+) -> (Entity<SheprdWindow>, &'a mut VisualTestContext, TabId) {
     let (view, cx) = cx.add_window_view(crate::palette::fixture_window);
     let tab = cx.update(|window, cx| {
         Store::default().install(cx);
         view.update(cx, |view, cx| {
+            if core_workspace {
+                view.live.snapshot = None;
+                view.live.missing_installation = true;
+                view.refresh_core_session(cx);
+            }
             let mut panes = Panes::single(id(names[0]));
             for pair in names.windows(2) {
                 panes.split(&id(pair[0]), Axis::Row, id(pair[1])).unwrap();
             }
-            let (scope, workspace) = view.browser_key().unwrap();
+            let (scope, workspace) = if core_scope {
+                let (_, workspace) = view.browser_key().unwrap();
+                (
+                    crate::browser::workspace_scope(
+                        &view.endpoints[0],
+                        sheprd_session::Keeper::App,
+                    )
+                    .unwrap(),
+                    workspace,
+                )
+            } else {
+                view.browser_key().unwrap()
+            };
             let location = Location::core_terminal(panes.clone(), false);
             let tab = Store::update(cx, |store| {
                 store.open(scope, &workspace, Some(location.clone()), None)
