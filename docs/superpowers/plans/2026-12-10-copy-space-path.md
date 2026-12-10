@@ -77,6 +77,6 @@
   Run: `cargo fmt --all -- --check`
   Expected: PASS.
 
-- [ ] **Step 6: Commit the feature**
+- [x] **Step 6: Commit the feature**
 
   Use the session’s `commit` namespace; do not use `git add` or `git commit`.
