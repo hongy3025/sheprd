@@ -116,6 +116,10 @@ impl WindowDirectory {
         self.owners.iter().map(|(space, window)| (space, *window))
     }
 
+    pub(crate) fn owners_differ(&self, other: &Self) -> bool {
+        self.owners != other.owners
+    }
+
     pub(crate) fn owned_spaces(&self) -> impl Iterator<Item = &SpaceKey> {
         self.owners.keys()
     }
@@ -624,6 +628,7 @@ impl WindowDirectory {
             }
             additions.push((keys[index].clone(), main));
         }
+        let mut ownership_migrations = Vec::new();
         for (index, workspace) in workspaces.iter().enumerate() {
             let Some(worktree) = workspace
                 .worktree
@@ -685,7 +690,11 @@ impl WindowDirectory {
                 })
                 .unwrap_or(parent_owner);
             if child_owner != parent_owner {
-                return Err(Error::OwnershipConflict);
+                if child_owner == main && self.owners.get(&keys[index]) == Some(&main) {
+                    ownership_migrations.push((keys[index].clone(), parent_owner));
+                } else {
+                    return Err(Error::OwnershipConflict);
+                }
             }
         }
 
@@ -735,6 +744,26 @@ impl WindowDirectory {
         }
         for (key, owner) in additions {
             self.owners.insert(key, owner);
+            changed = true;
+        }
+        for (key, owner) in ownership_migrations {
+            let selected = self
+                .window(main)
+                .and_then(|record| record.selected.as_ref())
+                .is_some_and(|selected| selected == &key);
+            self.owners.insert(key.clone(), owner);
+            if selected {
+                self.windows
+                    .iter_mut()
+                    .find(|record| record.id == main)
+                    .expect("main window is present")
+                    .selected = None;
+                self.windows
+                    .iter_mut()
+                    .find(|record| record.id == owner)
+                    .expect("owner window is present")
+                    .selected = Some(key);
+            }
             changed = true;
         }
         if let Some(main_record) = self.windows.iter_mut().find(|record| record.main)

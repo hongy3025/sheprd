@@ -612,13 +612,12 @@ impl WindowState {
             return Err(crate::Error::InvalidWindowState);
         }
         let mut directory = self.snapshot.directory.clone();
-        let owners = directory.owner_entries().count();
         let mut changed = directory.add_route(id, route.clone())?;
         changed |= directory.reconcile_snapshot(route, keeper, workspaces)?;
         if directory.owner_entries().count() > MAX_OWNERS {
             return Err(crate::Error::InvalidWindowState);
         }
-        let ownership_changed = owners != directory.owner_entries().count();
+        let ownership_changed = directory.owners_differ(&self.snapshot.directory);
         changed |= ownership_changed;
         if changed {
             self.snapshot.directory = directory;

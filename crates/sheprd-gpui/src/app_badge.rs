@@ -9,11 +9,13 @@ use crate::{
     endpoint::Endpoint,
     notification_mutes::{Daemon, Mutes, Silenced},
     overview::{Hold, Key, Marks, State},
+    window_ownership::{SessionRoute, SpaceKey},
 };
 use gpui::{App, BorrowAppContext, Global, WindowId};
 use sheprd_backend::TerminalId;
 use sheprd_client::ConnectTarget;
 use sheprd_client::protocol::{AgentStatus, ClientShellSnapshot};
+use sheprd_session::Keeper;
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
@@ -24,6 +26,7 @@ use std::{
 struct Shown {
     host: Option<String>,
     snapshot: Arc<ClientShellSnapshot>,
+    route: Option<SessionRoute>,
     /// Panes whose workspace or tab is muted, or whose Overview row is
     /// settled or snoozed: they need no attention here.
     aside: HashSet<String>,
@@ -53,6 +56,10 @@ struct Contribution {
     /// The mutes' and the Overview marks' revisions the panes aside were
     /// found under.
     revisions: (u64, u64),
+    /// The owned workspaces and revision this window counted its snapshots
+    /// under. Ownership can change without a new client snapshot.
+    owned_spaces: Option<HashSet<SpaceKey>>,
+    ownership_revision: Option<(u64, bool)>,
     /// When the first snooze that put a pane aside ends, so its agent then
     /// counts again though nothing else changed.
     wakes: Option<SystemTime>,
@@ -63,6 +70,7 @@ impl Contribution {
     /// it came from, under the app's `mutes` and Overview `marks` at `now`,
     /// empty or not: lifting the last mute is a change too. Returns whether
     /// the count may have changed.
+    #[cfg(test)]
     fn update<'a>(
         &mut self,
         snapshots: impl Iterator<Item = (Option<&'a str>, &'a Arc<ClientShellSnapshot>, &'a Endpoint)>
@@ -71,12 +79,27 @@ impl Contribution {
         marks: Option<&Marks>,
         now: SystemTime,
     ) -> bool {
+        self.update_scoped(snapshots, mutes, marks, None, 0, now)
+    }
+
+    fn update_scoped<'a>(
+        &mut self,
+        snapshots: impl Iterator<Item = (Option<&'a str>, &'a Arc<ClientShellSnapshot>, &'a Endpoint)>
+        + Clone,
+        mutes: Option<&Mutes>,
+        marks: Option<&Marks>,
+        owned_spaces: Option<&HashSet<SpaceKey>>,
+        ownership_revision: u64,
+        now: SystemTime,
+    ) -> bool {
+        let ownership_revision = (ownership_revision, owned_spaces.is_some());
         let revisions = (
             mutes.map_or(0, Mutes::revision),
             marks.map_or(0, Marks::revision),
         );
         // Surface-only updates keep the same Arc. Do not rescan agents every tick.
         if self.revisions == revisions
+            && self.ownership_revision == Some(ownership_revision)
             && self.wakes.is_none_or(|wakes| now < wakes)
             && self
                 .snapshots
@@ -87,6 +110,10 @@ impl Contribution {
                     .map(|(host, snapshot, _)| (host, Arc::as_ptr(snapshot))))
         {
             return false;
+        }
+        if self.ownership_revision != Some(ownership_revision) {
+            self.owned_spaces = owned_spaces.cloned();
+            self.ownership_revision = Some(ownership_revision);
         }
         self.revisions = revisions;
         let mut wakes = None;
@@ -102,6 +129,8 @@ impl Contribution {
                 Shown {
                     host: host.map(str::to_owned),
                     snapshot: Arc::clone(snapshot),
+                    route: owned_spaces
+                        .and_then(|_| SessionRoute::for_endpoint(endpoint, Keeper::Herdr1).ok()),
                     aside,
                 }
             })
@@ -218,11 +247,13 @@ impl Badge {
 
     /// The count across every window, for the macOS Dock badge and tests.
     fn aggregate(&self) -> usize {
-        let agents = attention(
-            self.windows
-                .values()
-                .flat_map(|window| window.snapshots.iter()),
-        );
+        let agents = attention(self.windows.values().flat_map(|window| {
+            let owned_spaces = window.owned_spaces.as_ref();
+            window
+                .snapshots
+                .iter()
+                .map(move |shown| (shown, owned_spaces))
+        }));
         let core: HashSet<&TerminalId> = self
             .windows
             .values()
@@ -234,17 +265,26 @@ impl Badge {
 
 /// The agents in `shown` that need the user, counted once per host, boot,
 /// and pane however many snapshots show them.
-fn attention<'a>(shown: impl Iterator<Item = &'a Shown>) -> usize {
+fn attention<'a>(shown: impl Iterator<Item = (&'a Shown, Option<&'a HashSet<SpaceKey>>)>) -> usize {
     // Snapshot revisions are client-local. Agent state sequences are shared;
     // for the same sequence, an acknowledgement wins over a stale Done dot.
     let mut agents = HashMap::new();
-    for Shown {
-        host,
-        snapshot,
-        aside,
-    } in shown
+    for (
+        Shown {
+            host,
+            snapshot,
+            route,
+            aside,
+        },
+        owned_spaces,
+    ) in shown
     {
         for agent in &snapshot.agents {
+            if owned_spaces
+                .is_some_and(|spaces| !owns_workspace(spaces, route.as_ref(), &agent.workspace_id))
+            {
+                continue;
+            }
             let attention = needs_user(agent.agent_status) && !aside.contains(&agent.pane_id);
             let current = agents
                 .entry((
@@ -263,10 +303,30 @@ fn attention<'a>(shown: impl Iterator<Item = &'a Shown>) -> usize {
     agents.values().filter(|(_, attention)| *attention).count()
 }
 
+fn owns_workspace(
+    owned_spaces: &HashSet<SpaceKey>,
+    route: Option<&SessionRoute>,
+    workspace_id: &str,
+) -> bool {
+    route.is_some_and(|route| {
+        owned_spaces.iter().any(|space| {
+            space.keeper == Keeper::Herdr1
+                && &space.route == route
+                && space.workspace_id == workspace_id
+        })
+    })
+}
+
 /// One window's own count: its snapshots deduplicated within the window,
 /// plus its herdr-core agents, which another window also counts for itself.
 fn count_contribution(contribution: &Contribution) -> usize {
-    attention(contribution.snapshots.iter()) + contribution.core.len()
+    let owned_spaces = contribution.owned_spaces.as_ref();
+    attention(
+        contribution
+            .snapshots
+            .iter()
+            .map(|shown| (shown, owned_spaces)),
+    ) + contribution.core.len()
 }
 
 pub(super) fn install(cx: &mut App) {
@@ -289,7 +349,18 @@ pub(super) fn install(cx: &mut App) {
     .detach();
 }
 
+#[cfg(test)]
 pub(super) fn sync(window: WindowId, endpoints: &[Endpoint], cx: &mut App) {
+    sync_scoped(window, endpoints, None, 0, cx);
+}
+
+pub(super) fn sync_scoped(
+    window: WindowId,
+    endpoints: &[Endpoint],
+    owned_spaces: Option<&HashSet<SpaceKey>>,
+    ownership_revision: u64,
+    cx: &mut App,
+) {
     let shown = endpoints
         .iter()
         .filter(|endpoint| endpoint.enabled && endpoint.live.status.is_connected())
@@ -308,10 +379,12 @@ pub(super) fn sync(window: WindowId, endpoints: &[Endpoint], cx: &mut App) {
     cx.default_global::<Badge>();
     // Leased out of the app, so the mutes and marks can be read beside it.
     cx.update_global::<Badge, _>(|badge, cx| {
-        let changed = badge.windows.entry(window).or_default().update(
+        let changed = badge.windows.entry(window).or_default().update_scoped(
             shown,
             Mutes::of(cx),
             Marks::of(cx),
+            owned_spaces,
+            ownership_revision,
             SystemTime::now(),
         );
         if changed || badge.published_in != crate::i18n::shown_locale() {

@@ -30,6 +30,110 @@ fn worktree_workspace(id: &str, linked: bool) -> Workspace {
 }
 
 #[test]
+fn late_linked_child_follows_parent_owner_and_selection() {
+    let route = SessionRoute::HerdrLocal {
+        client_socket: "/tmp/sheprd-test.sock".to_owned(),
+    };
+    let mut state = WindowState::default();
+    let parent = worktree_workspace("parent", false);
+    let parent_group = SpaceGroup::resolve_primary(
+        &route,
+        Keeper::Herdr1,
+        std::slice::from_ref(&parent),
+        "parent",
+    )
+    .unwrap();
+    state
+        .reconcile_snapshot(route.clone(), Keeper::Herdr1, std::slice::from_ref(&parent))
+        .unwrap();
+    let main = state.snapshot.directory.main_id();
+    let auxiliary = state
+        .snapshot
+        .directory
+        .create_auxiliary(route.clone())
+        .unwrap();
+    state
+        .move_group(&parent_group, auxiliary, std::slice::from_ref(&route))
+        .unwrap();
+
+    let child = workspace("child");
+    state
+        .reconcile_snapshot(route.clone(), Keeper::Herdr1, &[parent.clone(), child])
+        .unwrap();
+    let child_key = SpaceKey::new(route.clone(), Keeper::Herdr1, "child").unwrap();
+    assert_eq!(state.owner(&child_key), Some(main));
+    state.set_selected(main, Some(child_key.clone())).unwrap();
+    let revision = state.space_revision();
+
+    state
+        .reconcile_snapshot(
+            route,
+            Keeper::Herdr1,
+            &[parent, worktree_workspace("child", true)],
+        )
+        .unwrap();
+
+    assert_eq!(state.owner(&child_key), Some(auxiliary));
+    assert_eq!(state.record(main).unwrap().selected, None);
+    assert_eq!(
+        state.record(auxiliary).unwrap().selected.as_ref(),
+        Some(&child_key)
+    );
+    assert_eq!(state.space_revision(), revision + 1);
+}
+
+#[test]
+fn linked_child_owned_by_another_auxiliary_remains_a_conflict() {
+    let route = SessionRoute::HerdrLocal {
+        client_socket: "/tmp/sheprd-test.sock".to_owned(),
+    };
+    let mut state = WindowState::default();
+    let parent = worktree_workspace("parent", false);
+    let child = workspace("child");
+    let standalone = [parent.clone(), child.clone()];
+    state
+        .reconcile_snapshot(route.clone(), Keeper::Herdr1, &standalone)
+        .unwrap();
+    let parent_group =
+        SpaceGroup::resolve_primary(&route, Keeper::Herdr1, &standalone, "parent").unwrap();
+    let child_group =
+        SpaceGroup::resolve_primary(&route, Keeper::Herdr1, &standalone, "child").unwrap();
+    let parent_owner = state
+        .snapshot
+        .directory
+        .create_auxiliary(route.clone())
+        .unwrap();
+    let child_owner = state
+        .snapshot
+        .directory
+        .create_auxiliary(route.clone())
+        .unwrap();
+    state
+        .move_group(&parent_group, parent_owner, std::slice::from_ref(&route))
+        .unwrap();
+    state
+        .move_group(&child_group, child_owner, std::slice::from_ref(&route))
+        .unwrap();
+    let parent_key = SpaceKey::new(route.clone(), Keeper::Herdr1, "parent").unwrap();
+    let child_key = SpaceKey::new(route.clone(), Keeper::Herdr1, "child").unwrap();
+
+    let result = state.reconcile_snapshot(
+        route,
+        Keeper::Herdr1,
+        &[parent, worktree_workspace("child", true)],
+    );
+
+    assert!(matches!(
+        result,
+        Err(crate::Error::WindowOwnership(
+            OwnershipError::OwnershipConflict
+        ))
+    ));
+    assert_eq!(state.owner(&parent_key), Some(parent_owner));
+    assert_eq!(state.owner(&child_key), Some(child_owner));
+}
+
+#[test]
 fn move_rejects_a_route_that_is_no_longer_available() {
     let route = SessionRoute::HerdrLocal {
         client_socket: "/tmp/sheprd-test.sock".to_owned(),
