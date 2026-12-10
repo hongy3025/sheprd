@@ -4,7 +4,7 @@
 //! to the same one instead of starting another. Only when herdr-core is
 //! unavailable too does the window ask the user to install Herdr.
 
-use super::{CoreTerminalView, Host, Start, State, worker};
+use super::{CoreTerminalView, Host, State, worker};
 use crate::SheprdWindow;
 use gpui::{prelude::*, *};
 use sheprd_backend::{Backend as _, Role, Size, Spawn, TerminalId, TerminalInfo};
@@ -96,7 +96,7 @@ impl SheprdWindow {
             }
             return;
         }
-        self.core_terminals.hub.connect(Start::IfMissing);
+        self.core_terminals.hub.ensure_started();
         // The shell belongs to the default workspace: once the user closes
         // it, the shell ends with it and none starts again until the app
         // keeps that workspace anew.

@@ -106,3 +106,58 @@ fn a_tab_saved_without_them_starts_on_its_first_pane() {
     assert_eq!(restored.active, id("t1"));
     assert!(!restored.zoom.is_open());
 }
+
+#[gpui::test]
+fn restoring_a_core_terminal_tab_starts_a_missing_local_core_and_reconnect_retries(
+    cx: &mut gpui::TestAppContext,
+) {
+    use crate::{
+        browser::Store,
+        core_terminals::{Error, Hub, Start, State},
+    };
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    let (view, cx) = cx.add_window_view(crate::palette::fixture_window);
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&calls);
+    cx.update(|window, cx| {
+        Store::default().install(cx);
+        view.update(cx, |view, cx| {
+            view.core_terminals.hub = Hub::with_join(move |start| {
+                recorded.lock().unwrap().push(start);
+                Err(Error::NotBundled)
+            });
+            let (scope, workspace) = view.browser_key().unwrap();
+            let location = Location::core_terminal(Panes::single(id("t14")), false);
+            Store::update(cx, |store| {
+                store.open(scope, &workspace, Some(location), None)
+            })
+            .unwrap();
+            view.sync_core_views(cx);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while matches!(view.core_terminals.hub.state(), State::Connecting(_)) {
+                assert!(Instant::now() < deadline, "the attempt never finished");
+                view.poll_core_terminals(window, cx);
+                std::thread::yield_now();
+            }
+            for _ in 0..5 {
+                view.poll_core_terminals(window, cx);
+            }
+            assert_eq!(*calls.lock().unwrap(), [Start::IfMissing]);
+
+            let snapshot = view.live.snapshot.clone();
+            view.reconnect(cx);
+            assert!(matches!(view.core_terminals.hub.state(), State::Idle));
+            view.live.snapshot = snapshot;
+            view.sync_core_views(cx);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while matches!(view.core_terminals.hub.state(), State::Connecting(_)) {
+                assert!(Instant::now() < deadline, "the retry never finished");
+                view.poll_core_terminals(window, cx);
+                std::thread::yield_now();
+            }
+            assert_eq!(*calls.lock().unwrap(), [Start::IfMissing, Start::IfMissing]);
+        });
+    });
+}

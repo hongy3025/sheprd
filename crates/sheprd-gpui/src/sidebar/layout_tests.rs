@@ -669,7 +669,14 @@ pub(crate) fn fixture_window(window: &mut Window, cx: &mut Context<SheprdWindow>
         selection_follow: Default::default(),
         find: None,
         copy_mode: None,
-        core_terminals: crate::core_terminals::CoreTerminals::shared(cx),
+        core_terminals: {
+            let mut terminals = crate::core_terminals::CoreTerminals::shared(cx);
+            // Layout and window fixtures never dial or spawn a real local core.
+            terminals.hub = crate::core_terminals::Hub::with_join(|_| {
+                Err(crate::core_terminals::Error::NotBundled)
+            });
+            terminals
+        },
         find_memory: Default::default(),
         flash: None,
         flash_motion: Default::default(),

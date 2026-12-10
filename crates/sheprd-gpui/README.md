@@ -1933,9 +1933,9 @@ Herdr 1 tabs, and nothing moves from one to the other.
   in place of Herdr's.
 - **Starting herdr-core:** the app joins a core that already runs. Otherwise
   it starts the user's own `herdr-core`, or the pinned one every release
-  bundles beside the app, and only when a Herdr 2 terminal is asked for.
-  Restored tabs only rejoin. Closing the app leaves herdr-core and its
-  terminals running; `herdr-core ls` lists them.
+  bundles beside the app, when a Herdr 2 terminal is asked for or restored.
+  Closing the app leaves herdr-core and its terminals running; `herdr-core ls`
+  lists them.
 - **Splits:** **Split Right** and **Split Down** split the focused pane, the
   focus and resize commands move between panes and their dividers, **Zoom**
   grows a pane over the tab, and **Close Pane** ends that pane's terminal.

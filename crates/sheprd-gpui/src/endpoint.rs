@@ -581,6 +581,8 @@ impl SheprdWindow {
         }
         self.install_warning_shown = false;
         self.version_notice_shown = false;
+        let host = crate::core_terminals::Host::of(&crate::browser::scope(&self.endpoints[index]));
+        self.core_terminals.forget_unavailable(&host);
         #[cfg(feature = "container")]
         crate::container::lifecycle::resume(&self.endpoints[index].connection.target);
         self.endpoints[index].attempts = 0;

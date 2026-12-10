@@ -77,3 +77,78 @@ fn a_failed_join_waits_before_joining_again_but_a_start_does_not() {
         [Start::Join, Start::IfMissing]
     );
 }
+
+#[test]
+fn ensure_started_upgrades_failed_join_and_stops_after_permanent_start_failure() {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&calls);
+    let mut hub = Hub::with_join(move |start| {
+        recorded.lock().unwrap().push(start);
+        match start {
+            Start::Join => Err(Error::Core(sheprd_core_client::Error::Connect {
+                path: "missing.sock".into(),
+                source: std::io::Error::new(std::io::ErrorKind::NotFound, "missing"),
+            })),
+            Start::IfMissing => Err(Error::NotBundled),
+        }
+    });
+    hub.connect(Start::Join);
+    settle(&mut hub);
+    assert_eq!(*calls.lock().unwrap(), [Start::Join]);
+
+    // Restoring a CoreTerminal tab upgrades a failed join-only attempt at once.
+    hub.ensure_started();
+    settle(&mut hub);
+    assert_eq!(*calls.lock().unwrap(), [Start::Join, Start::IfMissing]);
+
+    // Tick-driven retries stay quiet once a non-transient start error occurs.
+    for _ in 0..50 {
+        hub.ensure_started();
+        hub.poll();
+    }
+    assert_eq!(*calls.lock().unwrap(), [Start::Join, Start::IfMissing]);
+
+    // Explicit commands and resets still try again.
+    hub.connect(Start::IfMissing);
+    settle(&mut hub);
+    assert_eq!(
+        *calls.lock().unwrap(),
+        [Start::Join, Start::IfMissing, Start::IfMissing]
+    );
+    hub.forget();
+    hub.ensure_started();
+    settle(&mut hub);
+    assert_eq!(
+        *calls.lock().unwrap(),
+        [
+            Start::Join,
+            Start::IfMissing,
+            Start::IfMissing,
+            Start::IfMissing
+        ]
+    );
+}
+
+#[test]
+fn ensure_started_cools_down_after_transient_connect_failure() {
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&calls);
+    let mut hub = Hub::with_join(move |start| {
+        recorded.lock().unwrap().push(start);
+        Err(Error::Core(sheprd_core_client::Error::Connect {
+            path: "missing.sock".into(),
+            source: std::io::Error::new(std::io::ErrorKind::NotFound, "missing"),
+        }))
+    });
+    hub.ensure_started();
+    settle(&mut hub);
+    for _ in 0..20 {
+        hub.ensure_started();
+        hub.poll();
+    }
+    assert_eq!(*calls.lock().unwrap(), [Start::IfMissing]);
+    hub.retry = Duration::ZERO;
+    hub.ensure_started();
+    settle(&mut hub);
+    assert_eq!(*calls.lock().unwrap(), [Start::IfMissing, Start::IfMissing]);
+}

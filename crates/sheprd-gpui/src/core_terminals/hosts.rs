@@ -114,6 +114,16 @@ impl CoreTerminals {
         }
     }
 
+    /// Clears an unavailable hub for `host`, so an explicit reconnect tries
+    /// reaching or starting its core again.
+    pub(crate) fn forget_unavailable(&mut self, host: &Host) {
+        if let Some(hub) = self.hub_of_mut(host)
+            && matches!(hub.state(), State::Unavailable(_))
+        {
+            hub.forget();
+        }
+    }
+
     pub(super) fn backend_of(&self, host: &Host) -> Option<&CoreBackend> {
         self.hub_of(host)?.backend()
     }

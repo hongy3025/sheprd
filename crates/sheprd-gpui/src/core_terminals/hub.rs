@@ -61,6 +61,9 @@ pub(crate) struct Hub {
     retry: Duration,
     /// Scrollback lines each terminal attached from now on keeps.
     scrollback: usize,
+    /// Whether an automatic start already tried and failed permanently since
+    /// the last connection or reset, so tick-driven callers stop re-spawning.
+    start_failed: bool,
     state: State,
     /// A start asked for while a join-only attempt was in flight; it runs if
     /// that attempt fails, rather than being dropped.
@@ -85,6 +88,7 @@ impl Hub {
             join: Arc::new(join),
             retry: JOIN_RETRY,
             scrollback: SCROLLBACK,
+            start_failed: false,
             state: State::Idle,
             wants_start: false,
         }
@@ -127,6 +131,18 @@ impl Hub {
             State::Ready(backend) => Some(backend),
             _ => None,
         }
+    }
+
+    /// Connects for a restored tab or stand-in shell, starting a missing core
+    /// unless an earlier automatic start already hit a non-transient failure,
+    /// and cooling down after transient start failures.
+    pub(crate) fn ensure_started(&mut self) {
+        if matches!(self.state, State::Unavailable(_))
+            && (self.start_failed || (self.attempt == Some(Start::IfMissing) && self.cooling()))
+        {
+            return;
+        }
+        self.connect(Start::IfMissing);
     }
 
     /// Connects on a background thread unless already connected or trying.
@@ -182,6 +198,7 @@ impl Hub {
     pub(crate) fn forget(&mut self) {
         self.attempt = None;
         self.failed = None;
+        self.start_failed = false;
         self.state = State::Idle;
         self.wants_start = false;
     }
@@ -193,6 +210,7 @@ impl Hub {
             State::Connecting(outcome) => match outcome.try_recv() {
                 Ok(Ok(mut backend)) => {
                     backend.set_scrollback(self.scrollback);
+                    self.start_failed = false;
                     self.state = State::Ready(backend);
                 }
                 Ok(Err(_)) if std::mem::take(&mut self.wants_start) => {
@@ -201,6 +219,9 @@ impl Hub {
                     return false;
                 }
                 Ok(Err(error)) => {
+                    if self.attempt == Some(Start::IfMissing) && stop_auto_start(&error) {
+                        self.start_failed = true;
+                    }
                     self.failed = Some(Instant::now());
                     self.state = State::Unavailable(Arc::new(error));
                 }
@@ -212,6 +233,21 @@ impl Hub {
         }
         true
     }
+}
+
+/// Whether an automatic start failure is non-transient and should not keep
+/// re-spawning herdr-core on subsequent ticks until reset or explicitly retried.
+fn stop_auto_start(error: &Error) -> bool {
+    error.core_missing()
+        || matches!(
+            error,
+            Error::NotBundled
+                | Error::Core(
+                    sheprd_core_client::Error::Start { .. }
+                        | sheprd_core_client::Error::StartFailed { .. }
+                        | sheprd_core_client::Error::StartTimeout(_)
+                )
+        )
 }
 
 /// Blocking: joins the session's core, starting one first when allowed.

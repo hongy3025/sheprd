@@ -169,11 +169,11 @@ impl SheprdWindow {
         }
         let look = self.core_look();
         for (tab, terminal, role, host) in missing {
-            // Restored tabs join a running core; only a command starts one
-            // here, while another host's bridge starts its own.
+            // Restored tabs join a running core or start a missing one once, so
+            // tabs kept across a reboot or daemon stop still reconnect.
             let Some(backend) = self.core_terminals.backend_of(&host).cloned() else {
                 if let Some(hub) = self.core_hub(&host) {
-                    hub.connect(Start::Join);
+                    hub.ensure_started();
                 }
                 continue;
             };
