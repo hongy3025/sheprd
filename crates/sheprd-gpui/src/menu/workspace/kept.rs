@@ -47,6 +47,9 @@ pub(super) fn items(
         ),
     ]);
     items.push((WorkspaceMenuAction::Favorite, Label::FAVORITE));
+    if target.folder.is_some() {
+        items.push((WorkspaceMenuAction::CopyPath, Label::COPY_PATH));
+    }
     if checkpoints {
         items.push((WorkspaceMenuAction::Checkpoints, Label::CHECKPOINTS));
     }

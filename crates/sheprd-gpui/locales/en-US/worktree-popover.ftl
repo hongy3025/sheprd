@@ -13,6 +13,7 @@ worktree-popover-fan-out = Fan out prompt...
 # Opens the comparison of a fan-out already launched.
 worktree-popover-fan-out-comparison = Fan-out comparison...
 worktree-popover-favorite = Favorite
+worktree-popover-copy-path = Copy Space Path
 worktree-popover-rename = Rename
 # Focuses the copy this workspace was teleported to.
 worktree-popover-go-to-teleported = Go to teleported copy

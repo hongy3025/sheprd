@@ -23,6 +23,7 @@ impl Label {
     pub(crate) const CLOSE: Self = Self::new("worktree-popover-close");
     pub(crate) const CLOSE_GROUP: Self = Self::new("worktree-popover-close-group");
     pub(crate) const COLLAPSE_GROUP: Self = Self::new("worktree-popover-collapse-group");
+    pub(crate) const COPY_PATH: Self = Self::new("worktree-popover-copy-path");
     pub(crate) const CUSTOM_COMMAND: Self = Self::new("worktree-popover-custom-command");
     pub(crate) const DELETE_WORKTREE: Self = Self::new("worktree-popover-delete-worktree");
     pub(crate) const EXPAND_GROUP: Self = Self::new("worktree-popover-expand-group");
@@ -306,6 +307,13 @@ impl SheprdWindow {
             );
         }
         let (tiles, rest) = layout(&items);
+        let has_pr_panel = self.pr_profile().is_some();
+        let (copy_path, rest): (Vec<_>, Vec<_>) = if has_pr_panel {
+            rest.into_iter()
+                .partition(|(action, _)| *action == WorkspaceMenuAction::CopyPath)
+        } else {
+            (Vec::new(), rest)
+        };
         let mut grid = div()
             .debug_selector(|| "workspace-menu-tiles".into())
             .flex()
@@ -333,8 +341,11 @@ impl SheprdWindow {
         for (action, label) in destructive {
             panel = panel.child(self.render_workspace_danger(action, label, cx));
         }
-        if self.pr_profile().is_some() {
+        if has_pr_panel {
             panel = panel.child(self.render_workspace_pr(pr_width, cx));
+        }
+        for (action, label) in copy_path {
+            panel = panel.child(self.render_workspace_row(action, label, cx));
         }
         panel
     }

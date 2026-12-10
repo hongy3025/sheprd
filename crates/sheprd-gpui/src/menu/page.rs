@@ -186,6 +186,8 @@ pub(crate) enum WorkspaceMenuAction {
     FanOut,
     /// Add this workspace's folder to the Favorites menu.
     Favorite,
+    /// Copy this workspace's folder path to the system clipboard.
+    CopyPath,
     /// Opens the list of logical windows that can own this primary Space.
     MoveToWindow,
     /// Run one of the repository's worktree scripts in a new tab.
@@ -318,6 +320,7 @@ impl WorkspaceMenuAction {
             Self::Checkpoints => "icons/refresh.svg",
             Self::FanOut => "icons/fan-out.svg",
             Self::Favorite => "icons/star.svg",
+            Self::CopyPath => "icons/copy.svg",
             Self::MoveToWindow => return None,
             Self::Orchestrator => "icons/github.svg",
             #[cfg(feature = "cloud")]

@@ -378,3 +378,141 @@ pub(crate) fn check_menu_interactions(
         window.draw(cx).clear(cx);
     });
 }
+
+#[gpui::test]
+fn copy_space_path_copies_exact_local_path_and_hides_without_path(cx: &mut gpui::TestAppContext) {
+    const PATH: &str = "/fixture/project with spaces";
+
+    let (view, cx) = cx.add_window_view(sidebar::layout_tests::fixture_window);
+    cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(900.)));
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.live.status = crate::state::ConnectionStatus::Connected;
+            std::sync::Arc::make_mut(view.live.snapshot.as_mut().unwrap())
+                .workspaces
+                .iter_mut()
+                .find(|workspace| workspace.workspace_id == "w3")
+                .unwrap()
+                .new_workspace_cwd = PATH.into();
+            view.open_workspace_menu("w3", gpui::Point::default(), window, cx);
+        });
+    });
+    cx.update(|window, cx| sidebar::layout_tests::full_draw(window, cx).clear(cx));
+
+    let item = cx
+        .debug_bounds("workspace-menu-Copy Space Path")
+        .expect("the menu offers copying this Space's path");
+    cx.simulate_click(item.center(), gpui::Modifiers::default());
+    assert_eq!(
+        cx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text())),
+        Some(PATH.into())
+    );
+    assert!(view.read_with(cx, |view, _| view.menu.page.is_none()));
+
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            std::sync::Arc::make_mut(view.live.snapshot.as_mut().unwrap())
+                .workspaces
+                .iter_mut()
+                .find(|workspace| workspace.workspace_id == "w3")
+                .unwrap()
+                .new_workspace_cwd
+                .clear();
+            view.open_workspace_menu("w3", gpui::Point::default(), window, cx);
+        });
+    });
+    cx.update(|window, cx| sidebar::layout_tests::full_draw(window, cx).clear(cx));
+    assert!(
+        cx.debug_bounds("workspace-menu-Copy Space Path").is_none(),
+        "a Space without a path has no copy action"
+    );
+}
+
+#[gpui::test]
+fn copy_space_path_copies_remote_path_as_reported(cx: &mut gpui::TestAppContext) {
+    const PATH: &str = "/home/developer/project with spaces";
+
+    let (view, cx) = cx.add_window_view(sidebar::layout_tests::fixture_window);
+    cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(900.)));
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.live.status = crate::state::ConnectionStatus::Connected;
+            std::sync::Arc::make_mut(view.live.snapshot.as_mut().unwrap())
+                .workspaces
+                .iter_mut()
+                .find(|workspace| workspace.workspace_id == "w3")
+                .unwrap()
+                .new_workspace_cwd = PATH.into();
+            view.endpoints.push(crate::endpoint::Endpoint::new(
+                "wsl:Ubuntu".into(),
+                "Ubuntu".into(),
+                sheprd_client::ConnectTarget::Wsl {
+                    distro: "Ubuntu".into(),
+                    session: "work".into(),
+                },
+                true,
+            ));
+            view.selected_endpoint = 1;
+            view.open_workspace_menu("w3", gpui::Point::default(), window, cx);
+        });
+    });
+    cx.update(|window, cx| sidebar::layout_tests::full_draw(window, cx).clear(cx));
+
+    let item = cx
+        .debug_bounds("workspace-menu-Copy Space Path")
+        .expect("the remote Space menu offers its reported path");
+    cx.simulate_click(item.center(), gpui::Modifiers::default());
+    assert_eq!(
+        cx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text())),
+        Some(PATH.into())
+    );
+}
+
+#[gpui::test]
+fn copy_space_path_copies_app_kept_space_cwd(cx: &mut gpui::TestAppContext) {
+    const PATH: &str = "/src/project with spaces";
+
+    let (view, cx) = cx.add_window_view(sidebar::layout_tests::fixture_window);
+    cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(900.)));
+    cx.update(|_, cx| {
+        view.update(cx, |view, cx| {
+            view.live.snapshot = None;
+            view.live.missing_installation = true;
+            view.refresh_core_session(cx);
+        })
+    });
+    let id = cx
+        .update(|window, cx| {
+            view.update(cx, |view, cx| {
+                view.open_kept_workspace(
+                    None,
+                    std::path::Path::new(PATH),
+                    crate::browser::Location::core_terminal(
+                        crate::core_terminals::panes::Panes::single(
+                            sheprd_backend::TerminalId::new("t1").unwrap(),
+                        ),
+                        false,
+                    ),
+                    window,
+                    cx,
+                )
+            })
+        })
+        .unwrap();
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.open_workspace_menu(&id, gpui::Point::default(), window, cx);
+        })
+    });
+    cx.update(|window, cx| sidebar::layout_tests::full_draw(window, cx).clear(cx));
+
+    let item = cx
+        .debug_bounds("workspace-menu-Copy Space Path")
+        .expect("the app-kept Space menu offers its cwd");
+    cx.simulate_click(item.center(), gpui::Modifiers::default());
+    assert_eq!(
+        cx.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text())),
+        Some(PATH.into())
+    );
+    assert!(view.read_with(cx, |view, _| view.menu.page.is_none()));
+}

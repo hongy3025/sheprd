@@ -710,6 +710,9 @@ impl SheprdWindow {
         }
         items.push((Dialog(WorkspaceAction::Close), target.close_label()));
         items.push((WorkspaceMenuAction::Favorite, Label::FAVORITE));
+        if target.folder.is_some() {
+            items.push((WorkspaceMenuAction::CopyPath, Label::COPY_PATH));
+        }
         if self.checkpoint_checkout().is_some() {
             items.push((WorkspaceMenuAction::Checkpoints, Label::CHECKPOINTS));
         }
@@ -951,8 +954,20 @@ impl SheprdWindow {
             .filter(|(action, _)| !self.workspace_action_disabled(*action))
             .map(|(action, _)| action)
             .collect();
-        if self.pr_profile().is_some() && self.menu.pr.value.is_some() {
+        let has_pr_panel = self.pr_profile().is_some();
+        let copy_path = if has_pr_panel {
+            actions
+                .iter()
+                .position(|action| *action == WorkspaceMenuAction::CopyPath)
+                .map(|index| actions.remove(index))
+        } else {
+            None
+        };
+        if has_pr_panel && self.menu.pr.value.is_some() {
             actions.push(WorkspaceMenuAction::PullRequest);
+        }
+        if let Some(copy_path) = copy_path {
+            actions.push(copy_path);
         }
         actions
     }
@@ -989,6 +1004,17 @@ impl SheprdWindow {
             WorkspaceMenuAction::Checkpoints => self.open_checkpoints(window, cx),
             WorkspaceMenuAction::FanOut => self.open_fan_out(window, cx),
             WorkspaceMenuAction::Favorite => self.favorite_workspace(window, cx),
+            WorkspaceMenuAction::CopyPath => {
+                if let Some(path) = self
+                    .menu
+                    .target
+                    .as_ref()
+                    .and_then(|target| target.folder.clone())
+                {
+                    cx.write_to_clipboard(ClipboardItem::new_string(path));
+                }
+                self.dismiss_menu(window, cx);
+            }
             WorkspaceMenuAction::MoveToWindow => {
                 self.open_move_to_window(window, cx);
             }

@@ -24,6 +24,7 @@
 - An app-kept Space copies its `cwd` — test app-kept menu action.
 - A Space with no path does not offer the action — test omitted menu item.
 - Activating the action closes the menu after copying — assert the clipboard and menu state.
+- A compact PR card stays visible and keyboard order follows drawing with the copy row present.
 
 ---
 
@@ -34,32 +35,41 @@
 - Modify: `crates/sheprd-gpui/src/menu/workspace.rs`
 - Modify: `crates/sheprd-gpui/src/menu/workspace/kept.rs`
 - Modify: `crates/sheprd-gpui/src/menu/workspace/popover.rs`
+- Modify: `crates/sheprd-gpui/src/menu/pr/tests.rs`
 - Modify: `crates/sheprd-gpui/locales/en-US/worktree-popover.ftl`
 - Modify: `crates/sheprd-gpui/locales/zh-Hans/worktree-popover.ftl`
 - Modify: `crates/sheprd-gpui/src/menu/workspace_tests.rs`
-- Modify: `crates/sheprd-gpui/src/menu/workspace_tests/kept_worktrees.rs`
 
 **Interfaces:**
 - Consumes: `WorkspaceTarget.folder: Option<String>` and `gpui::Context::write_to_clipboard`.
 - Produces: `WorkspaceMenuAction::CopyPath`, labeled `Label::COPY_PATH`, dispatched by `SheprdWindow::activate_workspace_menu`.
 
-- [ ] **Step 1: Write focused failing tests**
+- [x] **Step 1: Write focused failing tests**
 
-  Add tests for exact local path copying (including spaces), remote path availability, omitted action when the path is empty, and app-kept path copying. Assert activation writes the exact text to the clipboard and dismisses the menu.
+  Add tests for exact local path copying (including spaces), remote path availability, omitted action when the path is empty, and app-kept path copying. Extend the compact PR test to require the copy row after the card and keep the title inside the panel. Assert activation writes the exact text to the clipboard and dismisses the menu.
 
-- [ ] **Step 2: Run the focused tests and confirm they fail**
+- [x] **Step 2: Run the focused tests and confirm they fail**
 
   Run: `cargo test --locked -p sheprd-gpui --lib copy_space_path`
   Expected: FAIL because `WorkspaceMenuAction::CopyPath` and its menu handling do not exist.
 
-- [ ] **Step 3: Add the action and translations**
+- [x] **Step 3: Confirm the compact PR regression test fails**
+
+  Run: `cargo test --locked -p sheprd-gpui --lib menu::pr::tests::compact_pr_is_the_only_metadata_action`
+  Expected: FAIL because `CopyPath` precedes the PR action and expands the compact panel before the PR card.
+
+- [x] **Step 4: Add the action and translations**
 
   Add `CopyPath` to the closed menu-action enum and its icon mapping; add `Label::COPY_PATH` with English “Copy Space Path” and Simplified Chinese “复制 Space 路径”. Offer it for daemon-backed and app-kept targets only when `target.folder` is present. Dispatch it by writing the stored path as a `ClipboardItem::new_string` and dismissing the menu.
+  When PR metadata is present, render the copy row after the card and move its keyboard action after `PullRequest` to preserve compact layout and traversal order.
 
-- [ ] **Step 4: Run focused tests and checks**
+- [x] **Step 5: Run focused tests and checks**
 
   Run: `cargo test --locked -p sheprd-gpui --lib copy_space_path`
   Expected: PASS, including local, remote, app-kept, and pathless cases.
+
+  Run: `cargo test --locked -p sheprd-gpui --lib menu::pr::tests::compact_pr_is_the_only_metadata_action`
+  Expected: PASS; PR title remains inside the 400px menu panel and copy follows the card.
 
   Run: `just check-i18n`
   Expected: PASS.
@@ -67,6 +77,6 @@
   Run: `cargo fmt --all -- --check`
   Expected: PASS.
 
-- [ ] **Step 5: Commit the feature**
+- [ ] **Step 6: Commit the feature**
 
   Use the session’s `commit` namespace; do not use `git add` or `git commit`.

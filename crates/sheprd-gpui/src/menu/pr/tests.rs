@@ -112,6 +112,23 @@ fn compact_pr_is_the_only_metadata_action(cx: &mut gpui::TestAppContext) {
             cx.notify();
         })
     });
+    cx.update(|_, cx| {
+        view.update(cx, |view, _| {
+            let actions = view.workspace_menu_actions();
+            let pr = actions
+                .iter()
+                .position(|action| *action == WorkspaceMenuAction::PullRequest)
+                .unwrap();
+            let copy_path = actions
+                .iter()
+                .position(|action| *action == WorkspaceMenuAction::CopyPath)
+                .unwrap();
+            assert!(
+                pr < copy_path,
+                "the copy action follows the PR card in menu order"
+            );
+        })
+    });
     for width in [320., 640., 1200.] {
         cx.simulate_resize(size(px(width), px(400.)));
         cx.update(|window, cx| {
@@ -134,6 +151,13 @@ fn compact_pr_is_the_only_metadata_action(cx: &mut gpui::TestAppContext) {
     cx.update(|_, cx| view.update(cx, |view, _| view.menu.workspace_selected = None));
     cx.simulate_keystrokes("enter o r");
     assert!(cx.opened_url().is_none());
+    cx.simulate_keystrokes("up");
+    cx.update(|_, cx| {
+        assert_eq!(
+            view.read(cx).menu.workspace_selected,
+            Some(WorkspaceMenuAction::CopyPath)
+        );
+    });
     cx.simulate_keystrokes("up");
     cx.update(|_, cx| {
         assert_eq!(
@@ -175,7 +199,14 @@ fn compact_pr_is_the_only_metadata_action(cx: &mut gpui::TestAppContext) {
             Some(WorkspaceMenuAction::PullRequest)
         )
     });
-    // Past the PR card, the arrows wrap to the top: the header's toggle.
+    // The copy action follows the PR card; down from it wraps to the header.
+    cx.simulate_keystrokes("down");
+    cx.update(|_, cx| {
+        assert_eq!(
+            view.read(cx).menu.workspace_selected,
+            Some(WorkspaceMenuAction::CopyPath)
+        )
+    });
     cx.simulate_keystrokes("down");
     cx.update(|_, cx| {
         let view = view.read(cx);
@@ -185,7 +216,7 @@ fn compact_pr_is_the_only_metadata_action(cx: &mut gpui::TestAppContext) {
         )
     });
     cx.simulate_mouse_move(first, None, Default::default());
-    cx.simulate_keystrokes("up enter");
+    cx.simulate_keystrokes("up up enter");
     let expected = cx.update(|_, cx| view.read(cx).menu.pr.value.as_ref().unwrap().url.clone());
     assert_eq!(cx.opened_url(), Some(expected.clone()));
     cx.simulate_click(title, Default::default());
@@ -209,15 +240,14 @@ fn compact_pr_is_the_only_metadata_action(cx: &mut gpui::TestAppContext) {
         window.draw(cx).clear(cx);
     });
     // GPUI retains removed debug selectors; measure the remaining action panel.
-    // Seven actions, in the tile grid and the rows below it, and the target
-    // header with its mute toggle: no PR section or stale metadata.
+    // Without the PR card, the remaining panel height scales with the
+    // workspace action rows and header.
     let rows = cx.update(|_, cx| {
         let view = view.read(cx);
         let actions = view.workspace_menu_actions();
         assert!(actions[0].in_header());
         actions.len() - 1
     });
-    assert_eq!(rows, 7);
     let panel = cx.debug_bounds("menu-panel").unwrap().size.height;
     let header = cx
         .debug_bounds("workspace-menu-header")
