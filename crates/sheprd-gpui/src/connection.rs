@@ -331,6 +331,10 @@ impl ConnectionBridge {
             .workspace_creation_response
             .as_mut()
             .and_then(|(_, result)| result.take());
+        let worktree_paths_response = state
+            .worktree_paths_response
+            .as_mut()
+            .and_then(|(_, result)| result.take());
         let notifications = std::mem::take(&mut state.notifications);
         let notifications_lost = std::mem::take(&mut state.notifications_lost);
         let sounds = std::mem::take(&mut state.sound_events);
@@ -362,6 +366,9 @@ impl ConnectionBridge {
         }
         if let Some((_, result)) = &mut update.workspace_creation_response {
             *result = workspace_creation_response;
+        }
+        if let Some((_, result)) = &mut update.worktree_paths_response {
+            *result = worktree_paths_response;
         }
         Some(update)
     }
@@ -427,6 +434,25 @@ impl ConnectionBridge {
             .ok_or(crate::Error::NotConnected)?
             .request(boot_id, method, params)?;
         state.workspace_creation_response = Some((id.clone(), None));
+        Ok(id)
+    }
+
+    /// Queues a background `worktree.list` independently of a modal listing.
+    pub(crate) fn request_worktree_paths(
+        &self,
+        boot_id: &str,
+        params: serde_json::Value,
+    ) -> crate::Result<String> {
+        let mut state = self
+            .inbox
+            .try_lock()
+            .map_err(|_| crate::Error::ConnectionBusy)?;
+        let id = self
+            .handle
+            .as_ref()
+            .ok_or(crate::Error::NotConnected)?
+            .request(boot_id, Method::WorktreeList, params)?;
+        state.worktree_paths_response = Some((id.clone(), None));
         Ok(id)
     }
 

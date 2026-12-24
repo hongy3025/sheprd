@@ -133,3 +133,52 @@ pub(crate) fn endpoint_error(error: &serde_json::Value) -> (&str, &str) {
         error["message"].as_str().unwrap_or("Invalid daemon error"),
     )
 }
+
+pub(crate) fn worktree_list_params(
+    snapshot: &sheprd_client::protocol::ClientShellSnapshot,
+    workspace: &sheprd_client::protocol::ClientShellWorkspace,
+) -> serde_json::Value {
+    WorkspaceTarget::new(snapshot, workspace).list_params()
+}
+
+pub(crate) fn opened_worktree_paths(
+    response: &serde_json::Value,
+) -> crate::Result<Vec<(String, String)>> {
+    let (_, entries) = worktree_open::listing(response)?;
+    Ok(entries
+        .into_iter()
+        .filter_map(|entry| {
+            let workspace_id = entry.open_workspace_id?;
+            (!workspace_id.is_empty() && absolute_worktree_path(&entry.path))
+                .then_some((workspace_id, entry.path))
+        })
+        .collect())
+}
+
+fn absolute_worktree_path(path: &str) -> bool {
+    fn drive(path: &str) -> bool {
+        let bytes = path.as_bytes();
+        bytes.len() >= 3
+            && bytes[0].is_ascii_alphabetic()
+            && bytes[1] == b':'
+            && matches!(bytes[2], b'/' | b'\\')
+    }
+
+    fn unc(path: &str) -> bool {
+        let mut parts = path.split(['/', '\\']);
+        matches!((parts.next(), parts.next()), (Some(host), Some(share))
+            if !host.is_empty() && !share.is_empty() && host != "." && host != "..")
+    }
+
+    if path.starts_with('/') {
+        true
+    } else if let Some(path) = path.strip_prefix("\\\\?\\UNC\\") {
+        unc(path)
+    } else if let Some(path) = path.strip_prefix("\\\\?\\") {
+        drive(path)
+    } else if let Some(path) = path.strip_prefix("\\\\") {
+        unc(path)
+    } else {
+        drive(path)
+    }
+}

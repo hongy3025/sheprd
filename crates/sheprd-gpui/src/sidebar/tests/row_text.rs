@@ -178,6 +178,7 @@ fn cells_hand_their_state_and_data_to_the_layout() {
         RowData::Workspace(WorkspaceRow {
             workspace: &snapshot.workspaces[0],
             label: "herdr",
+            worktree_path: None,
             tree: RowTree::None,
             icon: RowIcon::None,
             fold: None,

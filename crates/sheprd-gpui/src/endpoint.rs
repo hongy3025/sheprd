@@ -25,6 +25,7 @@ mod order;
 pub(crate) mod origin;
 mod polling;
 mod wake;
+mod worktree_paths;
 
 pub(super) use catalog::Catalog;
 pub(crate) use history::Step;
@@ -150,6 +151,7 @@ pub(super) struct Endpoint {
     pub collapsed: bool,
     pub collapsed_repos: HashSet<String>,
     pub live: LiveState,
+    worktree_paths: worktree_paths::WorktreePaths,
     /// Each tab's last frame before `live` moved on, for Go To's preview.
     pub(crate) last_seen: crate::palette::LastSeen,
     /// Back and Forward through the panes `live` has focused.
@@ -188,6 +190,16 @@ impl Endpoint {
         self.initial_surface
     }
 
+    pub(crate) fn worktree_path(&self, workspace_id: &str) -> Option<&str> {
+        self.worktree_paths.directory(workspace_id)
+    }
+
+    #[cfg(any(test, feature = "integration-test"))]
+    pub(crate) fn seed_worktree_path_for_test(&mut self, workspace_id: &str, path: &str) {
+        self.worktree_paths
+            .seed_directory_for_test(workspace_id, path);
+    }
+
     /// Test seam: marks the surface requested, as the handshake's reply does.
     #[cfg(test)]
     pub(crate) fn request_surface_for_test(&mut self) {
@@ -205,6 +217,7 @@ impl Endpoint {
     ) {
         std::mem::swap(&mut self.connection, connection);
         std::mem::swap(&mut self.live, live);
+        self.worktree_paths = Default::default();
         self.sync_live();
         self.initial_surface = true;
     }
@@ -238,6 +251,7 @@ impl Endpoint {
             collapsed: false,
             collapsed_repos: HashSet::new(),
             live: LiveState::default(),
+            worktree_paths: Default::default(),
             last_seen: Default::default(),
             history: Default::default(),
             generation: 0,
@@ -269,6 +283,7 @@ impl Endpoint {
     fn stop(&mut self) {
         self.toasts.entries.clear();
         self.connection.detach(false);
+        self.worktree_paths = Default::default();
         self.initial_surface = false;
         self.focus_requested = None;
         self.online_since = None;

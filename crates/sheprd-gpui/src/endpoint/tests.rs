@@ -13,6 +13,40 @@ mod local_peer_warning;
 mod staged_notifications;
 
 #[test]
+fn worktree_path_answer_does_not_consume_the_dialog_answer() {
+    use crate::state::Answer;
+
+    let dialog = serde_json::json!({"dialog": "still pending"});
+    let paths = serde_json::json!({"worktree": "/repo/worktrees/fix-sidebar"});
+    let mut live = LiveState::default();
+    live.dialog_response = Some(("dialog-request".into(), Some(Ok(dialog.clone()))));
+    live.worktree_paths_response = Some(("paths-request".into(), Some(Ok(paths.clone()))));
+
+    assert!(matches!(
+        live.take_answer(Answer::WorktreePaths, "paths-request"),
+        Some(Ok(response)) if response == paths
+    ));
+    assert!(matches!(
+        live.dialog_response.as_ref(),
+        Some((request, Some(Ok(response))))
+            if request == "dialog-request" && response == &dialog
+    ));
+}
+
+#[test]
+fn worktree_path_response_requires_a_window_redraw() {
+    let mut next = LiveState::default();
+    next.worktree_paths_response = Some((
+        "paths-request".into(),
+        Some(Ok(
+            serde_json::json!({"worktree": "/repo/worktrees/fix-sidebar"}),
+        )),
+    ));
+
+    assert!(!LiveState::default().only_surface_changed(&next));
+}
+
+#[test]
 fn saved_profile_ids_are_the_catalog_ids_behind_ssh_endpoints() {
     let id = "0123456789abcdef0123456789abcdef";
     assert_eq!(saved_profile_id(&format!("ssh:{id}")), Some(id));

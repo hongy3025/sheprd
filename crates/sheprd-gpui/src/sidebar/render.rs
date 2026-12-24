@@ -23,6 +23,7 @@ use crate::{
     fonts::StyledFont,
 };
 use gpui::{prelude::*, *};
+use std::borrow::Cow;
 
 mod agent_rows;
 mod device_tree;
@@ -457,8 +458,24 @@ impl SheprdWindow {
                                     cx,
                                 ))
                         });
+                    let worktree_path = (matches!(
+                        self.config.layout.mode,
+                        crate::config::LayoutMode::Classic { .. }
+                    ) && indented
+                        && !spaces_custom
+                        && keeper == sheprd_session::Keeper::Herdr1)
+                        .then(|| endpoint.worktree_path(&workspace.id))
+                        .flatten();
+                    let directory = worktree_path.and_then(crate::sidebar::worktree_directory_name);
+                    let accessible_label = match directory {
+                        Some(directory) if workspace.custom_label => {
+                            Cow::Owned(format!("{directory}, {label}"))
+                        }
+                        Some(directory) => Cow::Borrowed(directory),
+                        None => Cow::Borrowed(label),
+                    };
                     let accessible_name = sidebar_summary.accessible_name(
-                        label,
+                        accessible_label.as_ref(),
                         linked,
                         shown_status,
                         muted,
@@ -471,6 +488,7 @@ impl SheprdWindow {
                         RowData::Workspace(WorkspaceRow {
                             workspace,
                             label,
+                            worktree_path,
                             tree,
                             // A child hangs from the main checkout on the guide
                             // lines; one standing alone has no line to hang from,

@@ -79,6 +79,8 @@ pub(super) struct WorkspaceRow<'a> {
     pub(super) workspace: &'a Workspace,
     /// What the row is called: a child's branch unless the user renamed it.
     pub(super) label: &'a str,
+    /// Canonical checkout path resolved by exact open-workspace ID.
+    pub(super) worktree_path: Option<&'a str>,
     pub(super) tree: RowTree,
     pub(super) icon: RowIcon,
     pub(super) fold: Option<Fold>,

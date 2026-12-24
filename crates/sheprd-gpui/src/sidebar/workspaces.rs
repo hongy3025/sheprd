@@ -207,6 +207,25 @@ pub(crate) fn workspace_label(workspace: &Workspace, indented: bool) -> &str {
     )
 }
 
+/// The final path component, independent of whether the daemon runs on
+/// Windows or POSIX. A volume root has no useful directory name.
+pub(crate) fn worktree_directory_name(path: &str) -> Option<&str> {
+    let path = path.trim_end_matches(|separator| matches!(separator, '/' | '\\'));
+    let bytes = path.as_bytes();
+    if path.is_empty()
+        || (bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':')
+        || path.strip_prefix("\\\\?\\").is_some_and(|drive| {
+            let bytes = drive.as_bytes();
+            bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+        })
+    {
+        return None;
+    }
+    path.rsplit(|separator| matches!(separator, '/' | '\\'))
+        .next()
+        .filter(|name| !name.is_empty())
+}
+
 /// A workspace's row name from its parts: a linked worktree's row shows its
 /// branch unless the user named it.
 pub(crate) fn label_of<'a>(

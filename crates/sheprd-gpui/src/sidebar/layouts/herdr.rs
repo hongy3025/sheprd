@@ -19,13 +19,26 @@ impl RowLayout for Herdr {
     fn workspace(&self, row: WorkspaceRow<'_>, state: RowState, cx: &RowContext<'_>) -> Div {
         let density = cx.look.density;
         let badge_lines = row.badge.as_ref().map_or(0, |badge| badge.lines(&density));
+        let branch = row.branch().unwrap_or("");
+        let directory = row
+            .lines
+            .is_empty()
+            .then_some(row.worktree_path)
+            .flatten()
+            .and_then(crate::sidebar::worktree_directory_name);
+        let show_worktree_branch = directory.is_some() && !branch.is_empty();
         let text_lines = if row.lines.is_empty() {
-            if density.workspace_details() { 2 } else { 1 }
+            if density.workspace_details() || show_worktree_branch {
+                2
+            } else {
+                1
+            }
         } else {
             row.lines.len().max(badge_lines).max(1)
         };
-        let (branch, status, upstream) = (row.branch().unwrap_or(""), row.status(), row.upstream());
+        let (status, upstream) = (row.status(), row.upstream());
         let workspace_id = row.workspace.id.as_str();
+        let custom_label = row.workspace.custom_label;
         let WorkspaceRow {
             label,
             tree,
@@ -40,6 +53,14 @@ impl RowLayout for Herdr {
             summary_status,
             ..
         } = row;
+        let plain_name = [(label, true)];
+        let directory_name = [(directory.unwrap_or(label), true)];
+        let custom_name = [(directory.unwrap_or(label), true), (label, false)];
+        let name = match directory {
+            Some(_) if custom_label => &custom_name[..],
+            Some(_) => &directory_name[..],
+            None => &plain_name[..],
+        };
         let arrow = fold.map(|fold| {
             fold.element(cx.theme)
                 .w(px(scaled(cx.font, ARROW_RESERVE) - density.gap()))
@@ -48,7 +69,7 @@ impl RowLayout for Herdr {
         });
         super::super::row::row(
             label,
-            &[(label, true)],
+            name,
             branch,
             RowKind::Workspace,
             status,
@@ -68,6 +89,7 @@ impl RowLayout for Herdr {
                 summary,
                 pane_strip,
                 workspace_status: summary_status.as_ref(),
+                force_child_detail: show_worktree_branch,
                 agent: None,
             },
             cx,

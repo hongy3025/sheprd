@@ -5,6 +5,8 @@ use super::*;
 mod agent_summary;
 #[path = "smoke_sidebar/quota.rs"]
 mod quota;
+#[path = "smoke_sidebar/worktree_rows.rs"]
+mod worktree_rows;
 
 /// Native check that the icon cascade reaches an installed Nerd Font. Prompts
 /// draw powerline separators and icons from the Private Use Area, which no text
@@ -70,6 +72,25 @@ fn symbol_cascade(window: &mut Window, cx: &mut App) -> Result<&'static str> {
 }
 
 pub fn start_sidebar(handle: WindowHandle<SheprdWindow>, cx: &mut App) {
+    if std::env::var_os("HERDR_TEST_WORKTREE_ROWS_ONLY").is_some() {
+        cx.set_global(sidebar::layout_tests::PaintedProbes::default());
+        let timer = cx.background_executor().clone();
+        cx.spawn(async move |cx| {
+            timer.timer(Duration::from_millis(100)).await;
+            match worktree_rows::run(handle, cx) {
+                Ok(()) => {
+                    eprintln!("WORKTREE ROWS native PASS");
+                    std::process::exit(0);
+                }
+                Err(error) => {
+                    eprintln!("WORKTREE ROWS native FAIL: {error:#}");
+                    std::process::exit(1);
+                }
+            }
+        })
+        .detach();
+        return;
+    }
     if std::env::var_os("HERDR_TEST_TRACES_ONLY").is_some() {
         crate::traces::native::start(handle, cx);
         return;
@@ -764,6 +785,10 @@ pub fn start_sidebar(handle: WindowHandle<SheprdWindow>, cx: &mut App) {
         }
         if let Err(error) = agent_summary::run(handle, cx).await {
             eprintln!("SIDEBAR native agent summary FAIL: {error:#}");
+            std::process::exit(1);
+        }
+        if let Err(error) = worktree_rows::run(handle, cx) {
+            eprintln!("SIDEBAR native worktree rows FAIL: {error:#}");
             std::process::exit(1);
         }
         let probes = cx.update(|cx| cx.default_global::<sidebar::layout_tests::PaintedProbes>().check());

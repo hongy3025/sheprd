@@ -58,7 +58,9 @@ pub(crate) use {
     row::{compact, github_mark, label_text, styled as styled_token},
     search::SidebarSearch,
     view::SidebarView,
-    workspaces::{label_of, visible_owned, workspace_entries, workspace_label},
+    workspaces::{
+        label_of, visible_owned, workspace_entries, workspace_label, worktree_directory_name,
+    },
 };
 
 pub(crate) use layout::SidebarMetrics;

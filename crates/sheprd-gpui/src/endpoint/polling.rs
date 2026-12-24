@@ -1,6 +1,6 @@
 //! The window's periodic endpoint work: draining each connection, activating
 //! the selected surface, and probing sessions.
-use super::{ACTIVATION_TIMEOUT, LOCAL, Redraw};
+use super::{ACTIVATION_TIMEOUT, LOCAL, Redraw, worktree_paths::Lookup};
 use crate::{
     SheprdWindow,
     avatars::Checkout,
@@ -202,6 +202,7 @@ impl SheprdWindow {
                 ));
             }
         }
+        self.poll_worktree_paths();
         self.sidebar_selection.retain(|target| {
             self.endpoints.iter().any(|endpoint| {
                 endpoint.id == target.endpoint
@@ -312,6 +313,8 @@ impl SheprdWindow {
                     // take_update already moved this response out of the inbox.
                     // Installing an activation fence must not discard that delivery.
                     self.live.dialog_response = endpoint.live.dialog_response.clone();
+                    self.live.worktree_paths_response =
+                        endpoint.live.worktree_paths_response.clone();
                     self.activation_deadline = Some(Instant::now() + ACTIVATION_TIMEOUT);
                     self.last_queued_options = Some(self.options);
                     self.sent_focus = None;
@@ -384,6 +387,188 @@ impl SheprdWindow {
         }
     }
 
+    fn worktree_path_lookups(&self, endpoint_index: usize) -> Option<(String, Vec<Lookup>)> {
+        let endpoint = self.endpoints.get(endpoint_index)?;
+        let snapshot = endpoint.live.snapshot.as_deref()?;
+        if !self.worktree_path_rows_visible(endpoint_index) {
+            return Some((snapshot.boot_id.clone(), Vec::new()));
+        }
+        let Some(session) = endpoint.live.session() else {
+            return Some((snapshot.boot_id.clone(), Vec::new()));
+        };
+        let collapsed = if endpoint_index == 0 {
+            &self.collapsed_repos
+        } else {
+            &endpoint.collapsed_repos
+        };
+        let visible =
+            crate::sidebar::visible_owned(self, endpoint_index, &session.workspaces, collapsed);
+        let visible_repositories: std::collections::HashSet<_> = visible
+            .into_iter()
+            .filter_map(|(index, child, _)| {
+                child
+                    .then(|| session.workspaces[index].worktree.as_ref())
+                    .flatten()
+                    .map(|tree| tree.key.clone())
+            })
+            .collect();
+        let mut groups = std::collections::HashMap::<String, Vec<String>>::new();
+        for workspace in &session.workspaces {
+            if let Some(tree) = workspace
+                .worktree
+                .as_ref()
+                .filter(|tree| tree.linked && visible_repositories.contains(&tree.key))
+            {
+                groups
+                    .entry(tree.key.clone())
+                    .or_default()
+                    .push(workspace.id.clone());
+            }
+        }
+        let mut lookups = Vec::with_capacity(groups.len());
+        for (repo_key, mut workspace_ids) in groups {
+            workspace_ids.sort_unstable();
+            workspace_ids.dedup();
+            let Some(source_id) = workspace_ids.first() else {
+                continue;
+            };
+            let Some(source) = snapshot
+                .workspaces
+                .iter()
+                .find(|workspace| workspace.workspace_id == *source_id)
+            else {
+                continue;
+            };
+            let params = if endpoint.worktree_paths.needs_lookup(
+                &snapshot.boot_id,
+                &repo_key,
+                &workspace_ids,
+            ) {
+                crate::menu::worktree_list_params(snapshot, source)
+            } else {
+                serde_json::Value::Null
+            };
+            lookups.push(Lookup::new(repo_key, workspace_ids, params));
+        }
+        Some((snapshot.boot_id.clone(), lookups))
+    }
+
+    fn worktree_path_rows_visible(&self, endpoint_index: usize) -> bool {
+        let Some(endpoint) = self.endpoints.get(endpoint_index) else {
+            return false;
+        };
+        self.sidebar_visible
+            && self.activity_section().is_none()
+            && self.mod_app().is_none()
+            && matches!(
+                self.config.layout.mode,
+                crate::config::LayoutMode::Classic { .. }
+            )
+            && !(self.config.usage.inline && self.config.sidebar_layout.spaces.has_custom_rows())
+            && self.device_visible(&endpoint.id)
+            && !(self.endpoints.len() > 1
+                && (endpoint.collapsed || self.device_tag_folded(&endpoint.id)))
+            && !(self.config.show_sidebar_search && self.sidebar_search.query().is_some())
+    }
+
+    fn poll_worktree_paths(&mut self) {
+        let ownership_revision = self.space_ownership_revision;
+        for index in 0..self.endpoints.len() {
+            let endpoint = &self.endpoints[index];
+            let projection = endpoint.live.snapshot.as_ref().and_then(|snapshot| {
+                let collapsed = if index == 0 {
+                    &self.collapsed_repos
+                } else {
+                    &endpoint.collapsed_repos
+                };
+                let visible = self.worktree_path_rows_visible(index);
+                if endpoint.worktree_paths.projection_matches(
+                    snapshot,
+                    collapsed,
+                    ownership_revision,
+                    visible,
+                ) {
+                    return None;
+                }
+                let (_, lookups) = self.worktree_path_lookups(index)?;
+                Some((
+                    snapshot.clone(),
+                    if visible {
+                        collapsed.clone()
+                    } else {
+                        Default::default()
+                    },
+                    visible,
+                    lookups,
+                ))
+            });
+            let endpoint = &mut self.endpoints[index];
+            if let Some((snapshot, collapsed, visible, lookups)) = projection {
+                endpoint
+                    .worktree_paths
+                    .reconcile(&snapshot.boot_id, lookups);
+                endpoint.worktree_paths.remember_projection(
+                    snapshot,
+                    collapsed,
+                    ownership_revision,
+                    visible,
+                );
+            } else if endpoint.live.snapshot.is_none() {
+                endpoint.worktree_paths.clear_visible();
+            }
+
+            let response_id = endpoint
+                .live
+                .worktree_paths_response
+                .as_ref()
+                .and_then(|(request, result)| result.as_ref().map(|_| request.clone()));
+            if let Some(request) = response_id {
+                let in_flight =
+                    endpoint.worktree_paths.in_flight_request() == Some(request.as_str());
+                let response = endpoint.live.take_answer(Answer::WorktreePaths, &request);
+                endpoint
+                    .connection
+                    .retire_answer(Answer::WorktreePaths, &request);
+                if in_flight {
+                    match response {
+                        Some(Ok(response)) => match crate::menu::opened_worktree_paths(&response) {
+                            Ok(paths) => {
+                                endpoint.worktree_paths.complete_lookup(&request, paths);
+                            }
+                            Err(_) => endpoint.worktree_paths.fail_lookup(&request),
+                        },
+                        Some(Err(_)) => endpoint.worktree_paths.fail_lookup(&request),
+                        None => {}
+                    }
+                }
+            }
+
+            if !endpoint.initial_surface
+                || !endpoint.live.status.is_connected()
+                || endpoint.connection.handle.is_none()
+            {
+                continue;
+            }
+            let Some(snapshot) = endpoint.live.snapshot.as_ref() else {
+                continue;
+            };
+            let Some(lookup) = endpoint.worktree_paths.next_lookup() else {
+                continue;
+            };
+            match endpoint
+                .connection
+                .request_worktree_paths(&snapshot.boot_id, lookup.params.clone())
+            {
+                Ok(request) => {
+                    endpoint.worktree_paths.begin_next(request);
+                }
+                Err(crate::Error::ConnectionBusy)
+                | Err(crate::Error::Client(sheprd_client::Error::Full)) => {}
+                Err(_) => endpoint.worktree_paths.abandon_next(),
+            }
+        }
+    }
+
     /// Scan local sessions while the popup asks for them, and ask the saved
     /// devices for their own sessions on their own slower interval. Probing is
     /// I/O to the disk and to each host, so both run on workers and only this
@@ -435,3 +620,6 @@ impl SheprdWindow {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests;

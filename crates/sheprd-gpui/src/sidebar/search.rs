@@ -68,7 +68,7 @@ impl SidebarSearch {
     }
 
     /// The query results are shown for: none while the field is blank.
-    pub(super) fn query(&self) -> Option<&str> {
+    pub(crate) fn query(&self) -> Option<&str> {
         Some(self.query.trim()).filter(|query| !query.is_empty())
     }
 }

@@ -22,6 +22,7 @@ fn favorite_is_offered_and_grayed_once_the_folder_is_listed(cx: &mut gpui::TestA
             .and_then(|target| target.folder.clone())
             .expect("the fixture workspace names its folder")
     });
+    assert_eq!(Label::FAVORITE.english(), "Add to Favorites");
     assert!(
         cx.update(|_, cx| view.read(cx).workspace_items())
             .contains(&(WorkspaceMenuAction::Favorite, Label::FAVORITE))

@@ -72,6 +72,66 @@ fn open_worktree_listing_is_correlated_atomic_bounded_and_fallible(cx: &mut Test
 }
 
 #[test]
+fn open_worktree_paths_keep_exact_open_workspace_ids_and_paths() {
+    let mut response = listing();
+    response["result"]["worktrees"][1]["open_workspace_id"] = json!("w4");
+    response["result"]["worktrees"][1]["path"] = json!(r"C:\remote\worktrees\checkout with spaces");
+
+    assert_eq!(
+        crate::menu::opened_worktree_paths(&response).unwrap(),
+        vec![
+            ("w3".to_owned(), "/remote/repo".to_owned()),
+            (
+                "w4".to_owned(),
+                r"C:\remote\worktrees\checkout with spaces".to_owned()
+            ),
+        ]
+    );
+    assert_eq!(
+        crate::menu::opened_worktree_paths(&listing()).unwrap(),
+        vec![("w3".to_owned(), "/remote/repo".to_owned())]
+    );
+}
+
+#[test]
+fn open_worktree_paths_skip_relative_paths_and_empty_workspace_ids() {
+    let mut response = listing();
+    response["result"]["worktrees"][1]["open_workspace_id"] = json!("w4");
+    response["result"]["worktrees"][1]["path"] = json!("relative/worktree");
+    response["result"]["worktrees"][2]["open_workspace_id"] = json!("");
+    response["result"]["worktrees"][2]["is_bare"] = json!(false);
+    response["result"]["worktrees"][2]["is_prunable"] = json!(false);
+
+    assert_eq!(
+        crate::menu::opened_worktree_paths(&response).unwrap(),
+        vec![("w3".to_owned(), "/remote/repo".to_owned())]
+    );
+}
+
+#[test]
+fn open_worktree_paths_require_complete_unc_and_absolute_drive_paths() {
+    for (path, valid) in [
+        (r"\\server\share\checkout", true),
+        (r"\\?\UNC\server\share\checkout", true),
+        (r"\\?\C:\repo\checkout", true),
+        (r"C:\repo\checkout", true),
+        (r"\\server", false),
+        (r"\\server\", false),
+        (r"\\?\UNC\server", false),
+        (r"\\?\C:relative", false),
+        (r"C:relative", false),
+    ] {
+        let mut response = listing();
+        response["result"]["worktrees"][0]["path"] = json!(path);
+        let paths = crate::menu::opened_worktree_paths(&response).unwrap();
+        assert_eq!(paths.iter().any(|(id, _)| id == "w3"), valid, "{path:?}");
+    }
+    let mut response = listing();
+    response["result"]["worktrees"][0]["path"] = json!("/repo/\0checkout");
+    assert!(crate::menu::opened_worktree_paths(&response).is_err());
+}
+
+#[test]
 fn open_worktree_targets_parent_and_keeps_exact_daemon_path() {
     let mut snapshot = snapshot(7);
     snapshot.workspaces[3].worktree = None;

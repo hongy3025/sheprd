@@ -177,7 +177,7 @@ impl SheprdWindow {
 
     /// Whether `id` is in a section folded away. Without tags there are no
     /// sections, so a fold left on Untagged hides nothing.
-    pub(super) fn device_tag_folded(&self, id: &str) -> bool {
+    pub(crate) fn device_tag_folded(&self, id: &str) -> bool {
         self.device_tags.any()
             && self.device_tag_folds.contains(&fold_key(
                 self.device_tags

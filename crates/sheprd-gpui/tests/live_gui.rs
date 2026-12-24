@@ -52,6 +52,12 @@ fn native_sidebar() {
 }
 
 #[test]
+#[ignore = "requires active native desktop; worktree row fixture, no daemon"]
+fn native_worktree_child_rows() {
+    native_fixture(Fixture::WorktreeRows);
+}
+
+#[test]
 #[ignore = "requires active native desktop; isolated GitHub quota fixtures, no daemon"]
 fn native_github_quota() {
     native_fixture(Fixture::GitHubQuota);
@@ -132,6 +138,7 @@ enum Fixture {
     GitHubQuota,
     Traces,
     Sidebar,
+    WorktreeRows,
     #[cfg(target_os = "linux")]
     ApplicationMenus,
     Notifications,
@@ -195,6 +202,7 @@ fn native_fixture(fixture: Fixture) {
     assert!(status.success(), "native sidebar failed: {status}");
     assert!(log.contains(match fixture {
         Fixture::GitHubQuota => "GITHUB QUOTA native PASS",
+        Fixture::WorktreeRows => "WORKTREE ROWS native PASS",
         #[cfg(target_os = "linux")]
         Fixture::ApplicationMenus => "APPLICATION MENUS native PASS",
         Fixture::Notifications => "NOTIFICATIONS native PASS:",
@@ -230,6 +238,9 @@ fn run_fixture(fixture: &Fixture) -> Option<(ExitStatus, String)> {
             command.env("HERDR_TEST_TRACES_ONLY", "1");
         }
         Fixture::Sidebar => {}
+        Fixture::WorktreeRows => {
+            command.env("HERDR_TEST_WORKTREE_ROWS_ONLY", "1");
+        }
         #[cfg(target_os = "linux")]
         Fixture::ApplicationMenus => {
             command.env("HERDR_TEST_APPLICATION_MENUS", "1");

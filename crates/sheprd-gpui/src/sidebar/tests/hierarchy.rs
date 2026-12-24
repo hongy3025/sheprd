@@ -181,3 +181,18 @@ fn child_labels_follow_upstream_custom_label_and_branch_rules() {
     workspace.branch = None;
     assert_eq!(workspace_label(&workspace, true), "herdr");
 }
+
+#[test]
+fn worktree_directory_name_uses_the_final_nonempty_path_component() {
+    assert_eq!(
+        super::super::worktree_directory_name("/repo/wt/fix-sidebar/"),
+        Some("fix-sidebar")
+    );
+    assert_eq!(
+        super::super::worktree_directory_name(r"C:\repo\wt\fix-sidebar\\"),
+        Some("fix-sidebar")
+    );
+    assert_eq!(super::super::worktree_directory_name("/"), None);
+    assert_eq!(super::super::worktree_directory_name("C:\\"), None);
+    assert_eq!(super::super::worktree_directory_name(r"\\?\C:\"), None);
+}

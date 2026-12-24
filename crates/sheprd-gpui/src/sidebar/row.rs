@@ -427,6 +427,7 @@ pub(super) struct RowExtras<'a> {
     pub(super) summary: Option<&'a super::summary::WorkspaceSummary>,
     pub(super) pane_strip: bool,
     pub(super) workspace_status: Option<&'a super::cell::WorkspaceStatus<'a>>,
+    pub(super) force_child_detail: bool,
     pub(super) agent: Option<&'a super::cell::AgentRow<'a>>,
 }
 
@@ -482,7 +483,7 @@ pub(super) fn row(
     let show_detail = match kind {
         RowKind::Agent(_) => !detail.is_empty(),
         RowKind::Workspace if tree == RowTree::None => layout.workspace_details(),
-        RowKind::Workspace => layout.child_details(),
+        RowKind::Workspace => layout.child_details() || (!configured && extras.force_child_detail),
     };
     let (base_name_color, weight, base_detail_color) = row_text(kind, focused, theme);
     let agent_accent = extras.agent.is_some_and(|agent| agent.agent_sidebar);
