@@ -72,6 +72,19 @@ class CheckSortedTests(unittest.TestCase):
         )
         self.assertEqual(check_sorted.process(text), (text, []))
 
+    def test_multiline_generic_closer_stays_with_its_field(self) -> None:
+        generic = (
+            "    zed: std::collections::HashMap<",
+            "        (u32, u32),",
+            "        String,",
+            "    >,",
+        )
+        text = region(*generic, "    alpha: u8,")
+        fixed, unsorted = check_sorted.process(text)
+        self.assertEqual(unsorted, [2])
+        self.assertEqual(fixed, region("    alpha: u8,", *generic))
+        self.assertEqual(check_sorted.process(fixed), (fixed, []))
+
     def test_hash_comments_move_with_their_entry(self) -> None:
         text = "# keep-sorted start\n# Zed.\nzed = 1\nalpha = 2\n# keep-sorted end\n"
         fixed, unsorted = check_sorted.process(text)

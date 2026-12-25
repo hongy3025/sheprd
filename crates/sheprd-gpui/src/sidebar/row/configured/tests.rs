@@ -26,6 +26,7 @@ fn teleported_rows_fade_only_their_workspace_tokens() {
         theme: &theme,
         look: layout::for_mode(LayoutMode::default()),
         width: 232.,
+        scale: 1.,
         nest: 0.,
         mark: Default::default(),
         host: None,

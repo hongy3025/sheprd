@@ -18,19 +18,20 @@ fn remote_work_uses_its_driven_tab_and_refuses_foreign_window_scope_or_terminal(
         view.selected_endpoint = 1;
         view.live.snapshot = None;
         view.config.herdr_2_terminals = true;
-        let scope = crate::browser::scope(&view.endpoints[1]);
+        let scope = crate::browser::host_scope(&view.endpoints[1]);
+        let app_scope = crate::browser::core_scope(&view.endpoints[1]);
         view.core_terminals.set_remote_hub_for_test(scope.clone(), target, crate::core_terminals::Hub::with_join(|_| Err(crate::core_terminals::Error::NotBundled)));
         let terminal = TerminalId::new("t1").unwrap();
         let id = view.open_kept_workspace(Some("tools"), std::path::Path::new("/home/me/tools"), Location::core_terminal(Panes::single(terminal.clone()), false), window, cx).unwrap();
-        let tab = cx.global::<Store>().in_workspace(&scope, &id).next().unwrap().id;
+        let tab = cx.global::<Store>().in_workspace(&app_scope, &id).next().unwrap().id;
         view.core_terminals.show_on_host_for_test(tab, Host::Remote(scope.clone()), terminal.clone());
-        view.core_terminals.place_for_test(tab, scope.clone(), &id);
+        view.core_terminals.place_for_test(tab, app_scope.clone(), &id);
         let request = |window| Request { version: 1, window, operation: WorkOp::Mute { muted: true } };
         let caller = Target { scope: &scope, tab, terminal: &terminal, workspace: &id };
         let wrong_window = window.window_handle().window_id().as_u64().saturating_add(1);
         let response = view.serve_remote_work(caller, request(Some(wrong_window)), window, cx);
         assert_eq!(error_code(&response), Some(ErrorCode::WorkspaceNotFound));
-        let local = crate::browser::scope(&view.endpoints[0]);
+        let local = crate::browser::host_scope(&view.endpoints[0]);
         let response = view.serve_remote_work(Target { scope: &local, ..caller }, request(None), window, cx);
         assert_eq!(error_code(&response), Some(ErrorCode::WorkspaceNotFound));
         let response = view.serve_remote_work(Target { terminal: &TerminalId::new("t2").unwrap(), ..caller }, request(None), window, cx);
@@ -41,14 +42,14 @@ fn remote_work_uses_its_driven_tab_and_refuses_foreign_window_scope_or_terminal(
         // The request was discovered in A; moving its tab while the claim
         // waits must not turn it into a request against B.
         let moved = Store::update(cx, |store| {
-            let moved = store.keep_workspace(&scope, "other", "/home/me/other", true).unwrap();
+            let moved = store.keep_workspace(&app_scope, "other", "/home/me/other", true).unwrap();
             assert!(store.move_to_workspace(tab, &moved));
             moved
         });
-        view.core_terminals.place_for_test(tab, scope.clone(), &moved);
+        view.core_terminals.place_for_test(tab, app_scope.clone(), &moved);
         let response = view.serve_remote_work(caller, request(None), window, cx);
         assert_eq!(error_code(&response), Some(ErrorCode::WorkspaceNotFound));
-        assert!(!crate::notification_mutes::Mutes::of(cx).unwrap().kept(scope.as_str(), crate::notification_mutes::Scope::Workspace, &moved));
+        assert!(!crate::notification_mutes::Mutes::of(cx).unwrap().kept(app_scope.as_str(), crate::notification_mutes::Scope::Workspace, &moved));
     }));
 }
 

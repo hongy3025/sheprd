@@ -46,6 +46,11 @@ pub(crate) fn scaled(font: &FontConfig, size: f32) -> f32 {
     (size * font.size / MARK_FONT_SIZE).round()
 }
 
+/// The icon and its containing clip can snap at different device-pixel edges.
+pub(crate) fn icon_text_guard(scale: f32) -> f32 {
+    2. / scale
+}
+
 /// The unknown status's dot beside full dots `diameter` across: as much
 /// smaller as it is at the default size.
 pub(super) fn unknown_dot(diameter: f32) -> f32 {

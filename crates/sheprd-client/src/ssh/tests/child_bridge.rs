@@ -62,6 +62,42 @@ fn the_handshake_and_the_bridged_stream_run_over_the_childs_pipes() {
 }
 
 #[test]
+fn api_bridge_exchanges_a_worktree_list_over_child_pipes() {
+    let stop = AtomicBool::new(false);
+    let Ok((mut stream, _child)) = start_bridge(fixture::command("api"), &stop, |stream, stop| {
+        fixture::await_start(stream);
+        api_ready(stream, stop)
+    })
+    .unwrap() else {
+        panic!("the API bridge closed before it was ready");
+    };
+    let response =
+        crate::herdr::api::worktree_list(&mut stream, &serde_json::json!({"workspace_id": "w4"}))
+            .unwrap();
+    assert_eq!(
+        response["result"]["worktrees"][0]["open_workspace_id"],
+        "w4"
+    );
+    assert_eq!(response["result"]["worktrees"][0]["path"], "/repo/child");
+}
+
+#[test]
+fn legacy_cli_response_crosses_child_pipes_without_losing_unicode() {
+    let stop = AtomicBool::new(false);
+    let Ok((mut stream, _child)) =
+        start_bridge(fixture::command("legacy-api"), &stop, |stream, stop| {
+            fixture::await_start(stream);
+            api_ready(stream, stop)
+        })
+        .unwrap()
+    else {
+        panic!("the legacy CLI closed before it was ready");
+    };
+    let response = crate::herdr::api::legacy_worktree_list(&mut stream).unwrap();
+    assert_eq!(response["result"]["worktrees"][0]["path"], "C:/repo/目录");
+}
+
+#[test]
 fn an_ssh_failure_before_the_banner_is_classified_from_its_stderr() {
     let command = fixture::command("failure");
     let mut answered = None;

@@ -60,6 +60,35 @@ fn child() {
             output.write_all(line.as_bytes()).unwrap();
             output.flush().unwrap();
         }
+        "api" => {
+            output.write_all(READY).unwrap();
+            output.flush().unwrap();
+            input.read_line(&mut line).unwrap();
+            let request: serde_json::Value = serde_json::from_str(&line).unwrap();
+            assert_eq!(request["method"], "worktree.list");
+            assert_eq!(request["params"]["workspace_id"], "w4");
+            let response = serde_json::json!({
+                "id": request["id"],
+                "result": {
+                    "type": "worktree_list",
+                    "worktrees": [{"open_workspace_id": "w4", "path": "/repo/child"}]
+                }
+            });
+            writeln!(output, "{response}").unwrap();
+            output.flush().unwrap();
+        }
+        "legacy-api" => {
+            output.write_all(READY).unwrap();
+            let response = serde_json::json!({
+                "id": "cli:worktree:list",
+                "result": {
+                    "type": "worktree_list",
+                    "worktrees": [{"open_workspace_id": "w4", "path": "C:/repo/目录"}]
+                }
+            });
+            writeln!(output, "{response}").unwrap();
+            output.flush().unwrap();
+        }
         "partial" | "oversize" => {
             let bytes = if mode == "partial" {
                 b"herdr-remote".to_vec()

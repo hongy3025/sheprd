@@ -44,7 +44,7 @@ def is_preamble(stripped: str) -> bool:
 
 
 def is_continuation(stripped: str) -> bool:
-    return stripped[:1] in ")]}"
+    return stripped[:1] in ")]}>"
 
 
 def key(entry: list[str]) -> str:

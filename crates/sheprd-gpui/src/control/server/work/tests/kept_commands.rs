@@ -43,7 +43,7 @@ fn kept(
             cx,
         )
         .unwrap();
-    let scope = crate::browser::scope(&view.endpoints[0]);
+    let scope = crate::browser::core_scope(&view.endpoints[0]);
     let tab = cx
         .global::<Store>()
         .in_workspace(&scope, &id)
@@ -64,7 +64,7 @@ fn kept_mute_uses_the_callers_scope_and_preserves_the_host_mute(cx: &mut gpui::T
     let (view, cx) = cx.add_window_view(fixture_window);
     cx.update(|window, cx| view.update(cx, |view, cx| {
         let here = kept(view, window, cx);
-        let scope = crate::browser::scope(&view.endpoints[0]);
+        let scope = crate::browser::core_scope(&view.endpoints[0]);
         let id = find(view, &here).ok().unwrap().workspace.id;
         for muted in [true, true, false] {
             let response = mute::set(view, &here, muted, cx);
@@ -74,6 +74,7 @@ fn kept_mute_uses_the_callers_scope_and_preserves_the_host_mute(cx: &mut gpui::T
             assert_eq!(mute.muted, muted);
             assert_eq!(mute.workspace, "tools");
             assert_eq!(Mutes::of(cx).unwrap().kept(scope.as_str(), Scope::Workspace, &id), muted);
+            assert_eq!(view.muted_on_selected(Scope::Workspace, &id, cx), muted);
             assert!(!Mutes::of(cx).unwrap().kept("ssh:elsewhere", Scope::Workspace, &id));
         }
         Mutes::update(cx, |mutes| mutes.set_host(crate::core_terminals::Host::Local.endpoint(), true));

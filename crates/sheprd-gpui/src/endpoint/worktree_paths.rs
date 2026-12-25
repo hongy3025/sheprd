@@ -4,6 +4,10 @@ use std::{
     sync::Arc,
 };
 
+pub(super) mod worker;
+
+pub(super) const BACKGROUND_REQUEST: &str = "sheprd:background-worktree-paths";
+
 #[derive(Clone, Debug)]
 pub(super) struct Lookup {
     pub(super) repo_key: String,
@@ -61,8 +65,10 @@ pub(super) struct WorktreePaths {
     directories: HashMap<String, Directory>,
     current: HashMap<String, Lookup>,
     attempted: HashMap<String, Vec<String>>,
+    deferred: HashMap<String, Lookup>,
     queued: VecDeque<Lookup>,
     in_flight: Option<Pending>,
+    background: Option<worker::Background>,
     projection: Option<Projection>,
 }
 
@@ -165,6 +171,7 @@ impl WorktreePaths {
             self.directories.clear();
             self.current.clear();
             self.attempted.clear();
+            self.deferred.clear();
             self.queued.clear();
             self.in_flight = None;
         }
@@ -196,6 +203,11 @@ impl WorktreePaths {
             current
                 .get(repo_key)
                 .is_some_and(|lookup| &lookup.workspace_ids == workspace_ids)
+        });
+        self.deferred.retain(|repo_key, lookup| {
+            current
+                .get(repo_key)
+                .is_some_and(|now| now.workspace_ids == lookup.workspace_ids)
         });
         self.queued.retain(|lookup| {
             current
@@ -234,6 +246,7 @@ impl WorktreePaths {
         self.directories.clear();
         self.current.clear();
         self.attempted.clear();
+        self.deferred.clear();
         self.queued.clear();
         if let Some(pending) = &mut self.in_flight {
             pending.valid = false;
@@ -294,22 +307,73 @@ impl WorktreePaths {
         }
     }
 
+    /// Keep a failed independent API query for the active surface fallback,
+    /// without retrying it every frame while that surface remains inactive.
+    pub(super) fn defer_lookup(&mut self, request: &str) {
+        if let Some(pending) = self.take_current(request) {
+            self.deferred
+                .insert(pending.lookup.repo_key.clone(), pending.lookup);
+        }
+    }
+
+    /// An active-surface request overtaken by deactivation can retry on the
+    /// independent API without waiting for another snapshot.
+    pub(super) fn retry_lookup(&mut self, request: &str) {
+        if let Some(pending) = self.take_current(request) {
+            self.attempted.remove(&pending.lookup.repo_key);
+            self.queued.push_front(pending.lookup);
+        }
+    }
+
+    pub(super) fn activate_fallbacks(&mut self) {
+        for (repo_key, lookup) in std::mem::take(&mut self.deferred) {
+            self.attempted.remove(&repo_key);
+            self.queued.push_back(lookup);
+        }
+    }
+
+    pub(super) fn matches_repository(&self, request: &str, response: &serde_json::Value) -> bool {
+        self.in_flight.as_ref().is_some_and(|pending| {
+            pending.request == request
+                && response["result"]["source"]["repo_key"].as_str()
+                    == Some(pending.lookup.repo_key.as_str())
+        })
+    }
+
+    pub(super) fn background_pending(&self) -> bool {
+        self.background.is_some()
+    }
+
+    pub(super) fn begin_background(&mut self, background: worker::Background) {
+        if self.begin_next(BACKGROUND_REQUEST.to_owned()) {
+            self.background = Some(background);
+        }
+    }
+
+    pub(super) fn poll_background(&mut self) -> Option<worker::Result<serde_json::Value>> {
+        let result = self.background.as_ref()?.try_result()?;
+        self.background = None;
+        Some(result)
+    }
+
+    fn take_current(&mut self, request: &str) -> Option<Pending> {
+        if self.in_flight_request() != Some(request) {
+            return None;
+        }
+        let pending = self.in_flight.take()?;
+        let current = self.current.get(&pending.lookup.repo_key);
+        (pending.valid
+            && self.boot.as_deref() == Some(pending.boot.as_str())
+            && current.is_some_and(|lookup| lookup.workspace_ids == pending.lookup.workspace_ids))
+        .then_some(pending)
+    }
+
     /// Accept only the response for the current boot and exact current group
     /// membership. Entries for IDs outside that membership are never cached.
     pub(super) fn complete_lookup(&mut self, request: &str, paths: Vec<(String, String)>) -> bool {
-        if self.in_flight_request() != Some(request) {
-            return false;
-        }
-        let Some(pending) = self.in_flight.take() else {
+        let Some(pending) = self.take_current(request) else {
             return false;
         };
-        let current = self.current.get(&pending.lookup.repo_key);
-        if !pending.valid
-            || self.boot.as_deref() != Some(pending.boot.as_str())
-            || current.is_none_or(|lookup| lookup.workspace_ids != pending.lookup.workspace_ids)
-        {
-            return false;
-        }
 
         for (workspace_id, path) in paths {
             if !path.is_empty()

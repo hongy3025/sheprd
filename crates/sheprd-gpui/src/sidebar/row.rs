@@ -330,6 +330,7 @@ pub(super) fn name_line(
     segments: &[(&str, bool)],
     appearance: (u32, FontWeight, u32),
     width: f32,
+    guard: f32,
     font: &FontConfig,
 ) -> Div {
     let (primary, weight, muted) = appearance;
@@ -337,10 +338,10 @@ pub(super) fn name_line(
     let separator = 3. * glyph;
     let separators = segments.len().saturating_sub(1);
     let lengths: Vec<usize> = segments.iter().map(|(text, _)| text.width()).collect();
-    let available = (width - separators as f32 * separator).max(0.);
+    let available = (width - guard - separators as f32 * separator).max(0.);
     let budgets = segment_budgets(&lengths, (available / glyph).floor() as usize);
-    // The last segment takes the rounding remainder, so one segment fills the
-    // line exactly as it did before a line could carry several.
+    // The last segment takes the remainder after the physical-pixel guard;
+    // the outer line keeps its full column geometry.
     let used: f32 = budgets.iter().map(|budget| *budget as f32 * glyph).sum();
     let slack = (available - used).max(0.);
     let parts =
@@ -687,6 +688,11 @@ pub(super) fn row(
                                 name,
                                 (name_color, weight, theme.muted),
                                 (label_width - name_reserve).max(0.),
+                                if icon_reserve > 0. {
+                                    super::icon_text_guard(cx.scale)
+                                } else {
+                                    0.
+                                },
                                 font,
                             )
                             .debug_selector(|| format!("name-{key}"))

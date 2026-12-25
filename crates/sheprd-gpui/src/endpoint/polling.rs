@@ -202,7 +202,9 @@ impl SheprdWindow {
                 ));
             }
         }
-        self.poll_worktree_paths();
+        if self.poll_worktree_paths() {
+            changed = Redraw::Window;
+        }
         self.sidebar_selection.retain(|target| {
             self.endpoints.iter().any(|endpoint| {
                 endpoint.id == target.endpoint
@@ -471,7 +473,20 @@ impl SheprdWindow {
             && !(self.config.show_sidebar_search && self.sidebar_search.query().is_some())
     }
 
-    fn poll_worktree_paths(&mut self) {
+    fn poll_worktree_paths(&mut self) -> bool {
+        self.poll_worktree_paths_with(super::worktree_paths::worker::Background::start)
+    }
+
+    fn poll_worktree_paths_with(
+        &mut self,
+        mut start: impl FnMut(
+            ConnectTarget,
+            serde_json::Value,
+        ) -> std::io::Result<super::worktree_paths::worker::Background>,
+    ) -> bool {
+        use super::worktree_paths::BACKGROUND_REQUEST;
+
+        let mut changed = false;
         let ownership_revision = self.space_ownership_revision;
         for index in 0..self.endpoints.len() {
             let endpoint = &self.endpoints[index];
@@ -517,6 +532,26 @@ impl SheprdWindow {
                 endpoint.worktree_paths.clear_visible();
             }
 
+            if let Some(result) = endpoint.worktree_paths.poll_background() {
+                match result {
+                    Ok(response)
+                        if endpoint
+                            .worktree_paths
+                            .matches_repository(BACKGROUND_REQUEST, &response) =>
+                    {
+                        match crate::menu::opened_worktree_paths(&response) {
+                            Ok(paths) => {
+                                changed |= endpoint
+                                    .worktree_paths
+                                    .complete_lookup(BACKGROUND_REQUEST, paths);
+                            }
+                            Err(_) => endpoint.worktree_paths.defer_lookup(BACKGROUND_REQUEST),
+                        }
+                    }
+                    _ => endpoint.worktree_paths.defer_lookup(BACKGROUND_REQUEST),
+                }
+            }
+
             let response_id = endpoint
                 .live
                 .worktree_paths_response
@@ -531,22 +566,39 @@ impl SheprdWindow {
                     .retire_answer(Answer::WorktreePaths, &request);
                 if in_flight {
                     match response {
-                        Some(Ok(response)) => match crate::menu::opened_worktree_paths(&response) {
-                            Ok(paths) => {
-                                endpoint.worktree_paths.complete_lookup(&request, paths);
+                        Some(Ok(response))
+                            if endpoint
+                                .worktree_paths
+                                .matches_repository(&request, &response) =>
+                        {
+                            match crate::menu::opened_worktree_paths(&response) {
+                                Ok(paths) => {
+                                    changed |=
+                                        endpoint.worktree_paths.complete_lookup(&request, paths);
+                                }
+                                Err(_) if !endpoint.initial_surface => {
+                                    endpoint.worktree_paths.retry_lookup(&request);
+                                }
+                                Err(_) => endpoint.worktree_paths.fail_lookup(&request),
                             }
-                            Err(_) => endpoint.worktree_paths.fail_lookup(&request),
-                        },
+                        }
+                        Some(Err(_)) | Some(Ok(_)) if !endpoint.initial_surface => {
+                            endpoint.worktree_paths.retry_lookup(&request);
+                        }
                         Some(Err(_)) => endpoint.worktree_paths.fail_lookup(&request),
+                        Some(Ok(_)) => endpoint.worktree_paths.fail_lookup(&request),
                         None => {}
                     }
                 }
             }
 
-            if !endpoint.initial_surface
-                || !endpoint.live.status.is_connected()
-                || endpoint.connection.handle.is_none()
-            {
+            if !endpoint.live.status.is_connected() || endpoint.connection.handle.is_none() {
+                continue;
+            }
+            if endpoint.initial_surface {
+                endpoint.worktree_paths.activate_fallbacks();
+            }
+            if endpoint.worktree_paths.background_pending() {
                 continue;
             }
             let Some(snapshot) = endpoint.live.snapshot.as_ref() else {
@@ -555,6 +607,21 @@ impl SheprdWindow {
             let Some(lookup) = endpoint.worktree_paths.next_lookup() else {
                 continue;
             };
+            if !endpoint.initial_surface {
+                match start(endpoint.connection.target.clone(), lookup.params.clone()) {
+                    Ok(background) => endpoint.worktree_paths.begin_background(background),
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+                    Err(_) => {
+                        if endpoint
+                            .worktree_paths
+                            .begin_next(BACKGROUND_REQUEST.to_owned())
+                        {
+                            endpoint.worktree_paths.defer_lookup(BACKGROUND_REQUEST);
+                        }
+                    }
+                }
+                continue;
+            }
             match endpoint
                 .connection
                 .request_worktree_paths(&snapshot.boot_id, lookup.params.clone())
@@ -567,6 +634,7 @@ impl SheprdWindow {
                 Err(_) => endpoint.worktree_paths.abandon_next(),
             }
         }
+        changed
     }
 
     /// Scan local sessions while the popup asks for them, and ask the saved

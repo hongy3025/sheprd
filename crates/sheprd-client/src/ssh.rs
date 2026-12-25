@@ -24,11 +24,13 @@ use std::{
 mod error;
 mod failure;
 mod host_key;
+mod legacy_api;
 pub(crate) mod mux;
 mod unverified;
 pub use error::Error;
 pub use failure::SshFailure;
 pub use host_key::{HostKeyFingerprint, HostKeyScan, NewHostKey, scan_host_key, trust_host_key};
+pub use legacy_api::{command_legacy_worktree, ssh_legacy_worktree, wsl_legacy_worktree};
 pub use unverified::{HostKeys, MAX_UNVERIFIED_HOSTS, set_host_keys, set_unverified_hosts};
 pub(crate) mod powershell;
 mod serve;
@@ -80,6 +82,22 @@ const PROBE_OUTPUT_LIMIT: u64 = 64 * 1024;
 
 fn bridge_command(session: &str) -> String {
     format!("/bin/sh -c {}", quote(&bridge_script(session)))
+}
+
+fn api_bridge_command(session: &str) -> String {
+    let script = format!(
+        r#"{CANDIDATES}
+    if [ -n "$path" ] && [ -x "$path" ]; then
+        capability=$("$path" --session {session} remote-api-bridge --check </dev/null 2>/dev/null) || continue
+        [ "$capability" = herdr-api-bridge-v1 ] || continue
+        printf '\n%s\n' 'herdr-remote-output-ready:1'
+        exec "$path" --session {session} remote-api-bridge
+    fi
+done
+exit 127"#,
+        session = quote(session),
+    );
+    format!("/bin/sh -c {}", quote(&script))
 }
 
 /// The bridge as a script for `/bin/sh -c`: report each candidate's client
@@ -687,6 +705,49 @@ pub fn connect_command(mut command: Command, session: &str, stop: &AtomicBool) -
     command.arg(bridge_command(session));
     let (stream, child) = bridge(command, stop)?;
     Ok(Bridge { stream, child })
+}
+
+/// Connect to an existing remote API socket without starting a daemon.
+/// This performs bounded network I/O and must run off the UI thread.
+pub fn ssh_api_bridge(target: &str, session: &str, stop: &AtomicBool) -> Result<Bridge> {
+    validate_target(target)?;
+    session_socket(Path::new(""), session)?;
+    let result = start_bridge(
+        command(target, &api_bridge_command(session)),
+        stop,
+        api_ready,
+    )?;
+    let (stream, child) = match result {
+        Ok(bridge) => bridge,
+        Err(closed) if powershell::rejected_posix(closed.code) => {
+            let result = start_bridge(
+                command(target, &powershell::api_bridge_command(session)),
+                stop,
+                api_ready,
+            )?;
+            result.map_err(|closed| Error::Refused(closed.failure))?
+        }
+        Err(closed) => return Err(Error::Refused(closed.failure).into()),
+    };
+    Ok(Bridge { stream, child })
+}
+
+/// Connect an application-provided POSIX remote command to an existing API socket.
+/// The caller must invoke this bounded operation off the UI thread.
+pub fn command_api_bridge(
+    mut command: Command,
+    session: &str,
+    stop: &AtomicBool,
+) -> Result<Bridge> {
+    session_socket(Path::new(""), session)?;
+    command.arg(api_bridge_command(session));
+    let (stream, child) =
+        start_bridge(command, stop, api_ready)?.map_err(|closed| Error::Refused(closed.failure))?;
+    Ok(Bridge { stream, child })
+}
+
+fn api_ready(stream: &mut Stream, stop: &AtomicBool) -> Result<()> {
+    await_ready(stream, stop, Instant::now()).map(drop)
 }
 
 /// A spawned remote bridge that has answered discovery. Dropping it kills and

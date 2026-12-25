@@ -4,6 +4,7 @@
 use super::super::{
     DEVICE_FOOTER_HEIGHT, SidebarDrag, WorkspaceDrag,
     device_drag::DeviceDrop,
+    layout,
     reorder::{self, MoveBlock},
     sidebar_width,
 };
@@ -116,4 +117,46 @@ pub(super) fn sidebar_drag_capture(
     )
     .absolute()
     .size_full()
+}
+
+pub(super) fn cross_window_drop_preview_row(
+    preview: &reorder::CrossWindowDropPreview,
+    content_x: f32,
+    font_size: f32,
+    theme: &crate::config::Theme,
+    look: layout::SidebarLook,
+) -> impl IntoElement {
+    let accent = theme.primary();
+    let label = if preview.child_count > 0 {
+        format!("{} (+{})", preview.label, preview.child_count)
+    } else {
+        preview.label.clone()
+    };
+    div()
+        .id("cross-window-drop-preview")
+        .debug_selector(|| "cross-window-drop-preview".into())
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(look.density.gap()))
+        .mx(px(content_x))
+        .my(px(2.))
+        .px(px(look.density.gap()))
+        .py(px(3.))
+        .rounded(px(4.))
+        .bg(rgba((accent << 8) | 0x22))
+        .border_1()
+        .border_color(rgba((accent << 8) | 0x80))
+        .text_size(px(font_size))
+        .text_color(rgb(accent))
+        .font_weight(FontWeight::MEDIUM)
+        .child(
+            div()
+                .w(px(6.))
+                .h(px(6.))
+                .flex_none()
+                .rounded_full()
+                .bg(rgb(accent)),
+        )
+        .child(div().flex_1().min_w_0().truncate().child(label))
 }

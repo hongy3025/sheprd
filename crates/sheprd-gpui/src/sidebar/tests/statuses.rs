@@ -115,6 +115,7 @@ fn wide_mark_rows_keep_layout_density_and_expand_child_indent() {
                         theme: &theme,
                         look: layout,
                         width: 160.,
+                        scale: 1.,
                         nest: 0.,
                         mark: Default::default(),
                         host: None,

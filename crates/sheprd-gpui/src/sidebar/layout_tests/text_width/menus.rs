@@ -102,51 +102,97 @@ pub(super) fn check_workspace_menu_rows(
 
 pub(super) fn check_pr_menu(view: &Entity<SheprdWindow>, cx: &mut gpui::VisualTestContext) {
     for width in [320., 800.] {
-        cx.simulate_resize(size(px(width), px(600.)));
-        for state in 0..5 {
-            cx.update(|window, cx| {
-                view.update(cx, |view, cx| {
-                    view.menu.pr.clear();
-                    view.menu.pr.loading = state == 0;
-                    if state >= 2 {
-                        view.menu.github = crate::github::Auth::connected_fixture();
-                        view.menu.pr.value = Some(crate::pull_request::fixture().unwrap());
-                    }
-                    if state == 3 {
-                        view.menu.pr.message = Some("Authentication unavailable".into());
-                    }
-                    cx.notify();
+        for height in [600., 400.] {
+            cx.simulate_resize(size(px(width), px(height)));
+            let mut loading_height = px(0.);
+            for state in 0..5 {
+                cx.update(|window, cx| {
+                    view.update(cx, |view, cx| {
+                        view.menu.pr.clear();
+                        view.menu.github = if state == 4 {
+                            Default::default()
+                        } else {
+                            crate::github::Auth::connected_fixture()
+                        };
+                        view.menu.pr.loading = state == 0;
+                        if state == 2 || state == 3 {
+                            view.menu.pr.value = Some(crate::pull_request::fixture().unwrap());
+                        }
+                        if state == 3 {
+                            view.menu.pr.message = Some("Authentication unavailable".into());
+                        }
+                        cx.notify();
+                    });
+                    full_draw(window, cx).clear(cx);
                 });
-                full_draw(window, cx).clear(cx);
-            });
-            let panel = cx.debug_bounds("menu-panel").unwrap();
-            assert!(panel.left() >= px(0.) && panel.right() <= px(width));
-            assert!(panel.bottom() <= px(600.));
-            let open_row = cx.debug_bounds("workspace-menu-Open worktree...").unwrap();
-            // Preserve the content budget apart from the tile grid, the Open
-            // worktree and Run script rows, and the target header.
-            let row_height = cx.update(|_, cx| px(view.read(cx).config.ui.line_height() + 12.));
-            let header_height = cx
-                .debug_bounds("workspace-menu-header")
-                .unwrap()
-                .size
-                .height
-                + px(4.);
-            assert!((open_row.size.height - row_height).abs() <= px(1.));
-            let tiles = cx.debug_bounds("workspace-menu-tiles").unwrap().size.height;
-            assert!(
-                panel.size.height < px(320.) + row_height * 2. + header_height + tiles,
-                "PR menu should size to its content: {panel:?}"
-            );
-            assert!(cx.debug_bounds("workspace-pr").is_some());
-            if state >= 2 {
-                let title = cx.debug_bounds("workspace-pr-title").unwrap();
-                assert!(title.left() >= panel.left() && title.right() <= panel.right());
+                let panel = cx.debug_bounds("menu-panel").unwrap();
+                assert!(panel.left() >= px(0.) && panel.right() <= px(width));
+                assert!(panel.bottom() <= px(height));
+                assert!(panel.size.height <= px(height - 24.));
+                if height == 400. && state == 3 {
+                    assert_eq!(panel.size.height, px(height - 24.));
+                }
+                let open_row = cx.debug_bounds("workspace-menu-Open worktree...").unwrap();
+                let row_height = cx.update(|_, cx| px(view.read(cx).config.ui.line_height() + 12.));
+                assert!((open_row.size.height - row_height).abs() <= px(1.));
+
+                if state != 4 {
+                    let section = cx.debug_bounds("workspace-pr").unwrap();
+                    // One heading; either the empty/loading line or a four-row
+                    // card with up to three wrapped metadata lines; stale data
+                    // also has a two-line status. Padding covers the section,
+                    // heading, card border and its row gaps, and status inset.
+                    let lines = match state {
+                        0 | 1 => 2.,
+                        2 => 7.,
+                        _ => 9.,
+                    };
+                    let line_height = row_height - px(12.);
+                    let section_insets = px(4. + 2. + 1. + 8. + 18. + 2. + 8. + 6. + 6.);
+                    assert!(
+                        section.size.height <= line_height * lines + section_insets,
+                        "PR content exceeds its line budget: {section:?}, state {state}"
+                    );
+                }
+                if state == 2 || state == 3 {
+                    let title = cx.debug_bounds("workspace-pr-title").unwrap();
+                    assert!(title.left() >= panel.left() && title.right() <= panel.right());
+                }
+
+                if height == 600. {
+                    // The fixture also shows Favorite, Checkpoints, Note and
+                    // other actions; measure through its last row instead of
+                    // assuming only two rows follow the grid.
+                    let last = cx
+                        .debug_bounds(if state == 4 {
+                            "workspace-menu-Collapse group"
+                        } else {
+                            "workspace-menu-Copy Space Path"
+                        })
+                        .unwrap();
+                    let bottom_inset = px(6. + 1.); // panel padding and border
+                    assert!(
+                        (panel.bottom() - last.bottom() - bottom_inset).abs() <= px(1.),
+                        "menu should end at its content: {panel:?}, last row {last:?}, state {state}"
+                    );
+                    if state == 0 {
+                        loading_height = panel.size.height;
+                    } else if state == 4 {
+                        assert!(
+                            panel.size.height < loading_height,
+                            "signing out removes the PR section"
+                        );
+                    }
+                }
             }
         }
     }
+    cx.simulate_resize(size(px(800.), px(600.)));
     cx.update(|_, cx| {
-        view.update(cx, |view, _| view.menu.pr.clear());
+        view.update(cx, |view, _| {
+            view.menu.pr.clear();
+            view.menu.github = crate::github::Auth::connected_fixture();
+        });
     });
 }
 

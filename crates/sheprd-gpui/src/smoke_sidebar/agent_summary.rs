@@ -136,7 +136,7 @@ pub(super) async fn run(handle: WindowHandle<SheprdWindow>, cx: &mut AsyncApp) -
         if !opened || view.read(cx).agent_recap.is_none() {
             bail!("open_agent_recap did not open the recap modal");
         }
-        let point = window.bounds().center();
+        let point = Bounds::new(Point::default(), window.viewport_size()).center();
         window.draw(cx).clear(cx);
 
         let before = view.read(cx).input_probe;

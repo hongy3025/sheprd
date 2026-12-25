@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)]
+
 use super::*;
 
 impl WorktreePaths {
@@ -148,4 +150,38 @@ fn a_workspace_moving_to_another_repository_does_not_keep_its_old_directory() {
     assert!(paths.begin_next("new".into()));
     assert!(paths.complete_lookup("new", vec![("w4".into(), "/repo-b/child".into())]));
     assert_eq!(paths.directory("w4"), Some("/repo-b/child"));
+}
+
+#[test]
+fn a_failed_background_lookup_waits_for_surface_activation_before_retrying() {
+    let mut paths = WorktreePaths::default();
+    paths.begin_lookup("background", "boot-1", "repo-key", &["w4"]);
+    paths.defer_lookup("background");
+    assert!(paths.next_lookup().is_none());
+    paths.activate_fallbacks();
+    assert_eq!(paths.next_lookup().unwrap().repo_key, "repo-key");
+    assert!(paths.begin_next("surface".into()));
+    assert!(paths.complete_lookup("surface", vec![("w4".into(), "/repo/child".into())]));
+    assert_eq!(paths.directory("w4"), Some("/repo/child"));
+}
+
+#[test]
+fn a_surface_request_overtaken_by_deactivation_can_retry_in_background() {
+    let mut paths = WorktreePaths::default();
+    paths.begin_lookup("surface", "boot-1", "repo-key", &["w4"]);
+    paths.retry_lookup("surface");
+    assert_eq!(paths.next_lookup().unwrap().repo_key, "repo-key");
+    assert!(paths.begin_next("background".into()));
+    assert!(paths.complete_lookup("background", vec![("w4".into(), "/repo/child".into())]));
+    assert_eq!(paths.directory("w4"), Some("/repo/child"));
+}
+
+#[test]
+fn a_response_from_another_repository_is_not_accepted() {
+    let mut paths = WorktreePaths::default();
+    paths.begin_lookup("background", "boot-1", "repo-key", &["w4"]);
+    let wrong = serde_json::json!({"result": {"source": {"repo_key": "other"}}});
+    let right = serde_json::json!({"result": {"source": {"repo_key": "repo-key"}}});
+    assert!(!paths.matches_repository("background", &wrong));
+    assert!(paths.matches_repository("background", &right));
 }

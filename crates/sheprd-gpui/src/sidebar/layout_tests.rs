@@ -8,7 +8,7 @@ use crate::{LiveState, WheelAccumulator};
 use anyhow::{Context as _, Result, ensure};
 use gpui::{
     App, Bounds, ElementId, Global, GlobalElementId, InspectorElementId, LayoutId, Pixels,
-    SharedString, TextLayout, Window, prelude::*, px,
+    SharedString, Size, TextLayout, Window, prelude::*, px,
 };
 #[cfg(test)]
 use gpui::{ArenaClearNeeded, Context, Entity, Modifiers, Task, point, size};
@@ -426,6 +426,24 @@ pub(crate) fn within_device_pixel(actual: Pixels, expected: Pixels, scale: f32) 
     (actual - expected).abs() < px(1. / scale.max(1.))
 }
 
+pub(crate) fn native_size_settled(
+    actual: Size<Pixels>,
+    expected: Size<Pixels>,
+    scale: f32,
+) -> bool {
+    within_device_pixel(actual.width, expected.width, scale)
+        && within_device_pixel(actual.height, expected.height, scale)
+}
+
+/// Allow arithmetic roundoff without accepting a physically clipped pixel.
+pub(crate) fn within_roundoff(actual: Pixels, expected: Pixels) -> bool {
+    let magnitude = f32::from(actual)
+        .abs()
+        .max(f32::from(expected).abs())
+        .max(1.);
+    (actual - expected).abs() <= px(f32::EPSILON * magnitude * 4.)
+}
+
 impl PaintedText {
     /// `bar` is the width of the activity bar left of the sidebar, if any;
     /// `scale` is the window's device pixels per logical pixel; see
@@ -463,7 +481,7 @@ impl PaintedText {
             self.bounds.size.width
         );
         ensure!(
-            self.mask.size.width == self.bounds.size.width,
+            within_roundoff(self.mask.size.width, self.bounds.size.width),
             "child mask width: actual {:?}, expected {:?}",
             self.mask.size.width,
             self.bounds.size.width

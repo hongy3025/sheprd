@@ -23,7 +23,7 @@ pub(super) fn status<'a>(view: &SheprdWindow, caller: impl Into<Source<'a>>, cx:
             let silenced = mutes.silenced(&Daemon::of(endpoint), herdr.snapshot);
             (silenced.workspace(&found.workspace.id), silenced.host())
         } else {
-            let scope = crate::browser::scope(endpoint);
+            let scope = crate::browser::core_scope(endpoint);
             (
                 mutes.kept(scope.as_str(), Scope::Workspace, &found.workspace.id),
                 mutes.host(crate::core_terminals::Host::of(&scope).endpoint()),
@@ -67,7 +67,7 @@ pub(super) fn set<'a>(
             )
         })
     } else {
-        let scope = crate::browser::scope(&view.endpoints[found.index]);
+        let scope = crate::browser::core_scope(&view.endpoints[found.index]);
         crate::core_terminals::mutes::set_kept(cx, scope.as_str(), Scope::Workspace, id, muted)
     };
     if changed {

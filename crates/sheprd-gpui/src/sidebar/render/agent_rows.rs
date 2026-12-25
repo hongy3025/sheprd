@@ -25,6 +25,7 @@ impl SheprdWindow {
         indicators: Indicators,
         look: SidebarLook,
         width: f32,
+        scale: f32,
         cx: &mut Context<Self>,
     ) -> (Stateful<Div>, usize, Option<usize>) {
         let font = &self.config.sidebar;
@@ -43,6 +44,7 @@ impl SheprdWindow {
                 theme,
                 look,
                 width,
+                scale,
                 // Agents list under their own heading, not under a host, but
                 // each carries its host's colour.
                 nest: 0.,

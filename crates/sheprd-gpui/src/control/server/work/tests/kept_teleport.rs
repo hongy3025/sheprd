@@ -45,7 +45,7 @@ fn teleport_opens_from_a_kept_workspace(cx: &mut gpui::TestAppContext) {
             let id = view
                 .open_kept_workspace(None, Path::new(FOLDER), location, window, cx)
                 .unwrap();
-            let scope = crate::browser::scope(&view.endpoints[0]);
+            let scope = crate::browser::core_scope(&view.endpoints[0]);
             let tab = cx
                 .global::<Store>()
                 .in_workspace(&scope, &id)

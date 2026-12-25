@@ -15,19 +15,25 @@ mod worktree_rows;
 /// cannot show this: the test text system reports no installed families and
 /// gives every glyph the same fixed advance.
 fn symbol_cascade(window: &mut Window, cx: &mut App) -> Result<&'static str> {
-    let detected = crate::config::symbol_fallbacks(cx.text_system().all_font_names());
+    let installed = cx.text_system().all_font_names();
+    let detected = crate::config::symbol_fallbacks(installed.iter().cloned());
     if detected.is_empty() {
         // An installed icon font is an external resource, like a daemon binary.
         return Ok("symbol cascade skipped (no Nerd Font installed)");
     }
-    let font = crate::config::FontConfig {
-        family: "Menlo".into(),
-        size: crate::terminal::FONT_SIZE,
-        fallbacks: Some(detected.clone()),
-        line_height_multiple: None,
-        weight: FontWeight::NORMAL,
+    // Use the same platform-default resolution as the application. An absent
+    // primary family causes GPUI to substitute its own font descriptor, which
+    // also discards the requested fallback cascade.
+    let mut config = crate::config::Config::default();
+    config.resolve_fonts(|| installed);
+    let font = config.terminal.font();
+    let font_id = cx.text_system().resolve_font(&font);
+    if cx.text_system().get_font_for_id(font_id).as_ref() != Some(&font) {
+        bail!(
+            "resolved terminal font {:?} was substituted by GPUI",
+            font.family
+        );
     }
-    .font();
     // Fallback faces never enter `get_font_for_id`, and a cascade gives the
     // same family a new font id, so coverage is read from the glyphs: anything
     // no font carries shapes to the platform's missing-glyph box, and a covered
@@ -227,13 +233,15 @@ pub fn start_sidebar(handle: WindowHandle<SheprdWindow>, cx: &mut App) {
                         + if style == Style::Rounded { 160. } else { 0. };
                     let mode = LayoutMode::new(density, style);
                     let compact = density == Density::Compact;
+                    let size = fixture_size(w, h);
                     if frame % 3 == 0 {
-                        window.resize(fixture_size(w, h));
-                    } else if window.viewport_size() != fixture_size(w, h) {
+                        window.resize(size);
+                        return Ok(false);
+                    }
+                    if !sidebar::layout_tests::native_size_settled(window.viewport_size(), size, window.scale_factor()) {
                         // The platform keeps a window within its screen, so a
                         // size larger than the display (a 1024x768 CI runner)
                         // is skipped and counted, never passed as drawn.
-                        let size = fixture_size(w, h);
                         let fits = window.display(cx).is_none_or(|display| {
                             let screen = display.visible_bounds().size;
                             size.width <= screen.width && size.height <= screen.height
@@ -245,8 +253,8 @@ pub fn start_sidebar(handle: WindowHandle<SheprdWindow>, cx: &mut App) {
                             return Ok(false);
                         }
                         bail!(
-                            "native resize did not settle: {:?}",
-                            window.viewport_size()
+                            "native resize did not settle: {:?}, expected {size:?}",
+                            window.viewport_size(),
                         );
                     }
                     cx.default_global::<PaintedProbes>().0.clear();
@@ -303,16 +311,22 @@ pub fn start_sidebar(handle: WindowHandle<SheprdWindow>, cx: &mut App) {
                         } else {
                             0.
                         };
-                        let expected_width = px(sidebar::LABEL_WIDTH + extra_width - icon_reserve);
+                        let guard = if title_icon {
+                            sidebar::icon_text_guard(window.scale_factor())
+                        } else {
+                            0.
+                        };
+                        let expected_width = px(sidebar::LABEL_WIDTH + extra_width - icon_reserve - guard);
                         if p.glyph_text != p.cached
                             || (expected_short && p.glyph_text != input)
                             || (!expected_short
                                 && (p.width < px(150.) || !p.glyph_text.ends_with('\u{2026}')))
                             || p.clipped
                             || !sidebar::layout_tests::within_device_pixel(p.bounds.size.width, expected_width, window.scale_factor())
-                            || p.mask.size.width != p.bounds.size.width
-                            || p.width > p.bounds.size.width
-                            || p.bounds.size.height != px(16.)
+                            || !sidebar::layout_tests::within_roundoff(p.mask.size.width, p.bounds.size.width)
+                            || (p.width > p.bounds.size.width
+                                && !sidebar::layout_tests::within_roundoff(p.width, p.bounds.size.width))
+                            || !sidebar::layout_tests::within_device_pixel(p.bounds.size.height, px(16.), window.scale_factor())
                         {
                             eprintln!("SIDEBAR bad paint frame={frame} input={input:?} {p:?}");
                             failed = true;
@@ -546,11 +560,16 @@ pub fn start_sidebar(handle: WindowHandle<SheprdWindow>, cx: &mut App) {
                 window.refresh();
                 window.draw(cx).clear(cx);
                 let probes = &cx.global::<sidebar::layout_tests::PaintedProbes>().0;
-                if probes.contains_key("Claude Code") != show_agents
-                    || !probes.contains_key("herdr")
-                    || !probes.contains_key("menu")
-                {
-                    bail!("native Agents visibility did not follow configuration");
+                let agent = probes.contains_key("Claude Code");
+                let workspace = probes.contains_key("herdr");
+                let menu_label = crate::i18n::fl!("sidebar-menu");
+                let menu = probes.contains_key(&menu_label);
+                if agent != show_agents || !workspace || !menu {
+                    bail!(
+                        "native Agents visibility did not follow configuration: show_agents={show_agents} agent={agent} workspace={workspace} menu={menu} menu_label={menu_label:?} viewport={:?} painted={:?}",
+                        window.viewport_size(),
+                        probes.keys(),
+                    );
                 }
                 Ok(())
             });
@@ -796,7 +815,7 @@ pub fn start_sidebar(handle: WindowHandle<SheprdWindow>, cx: &mut App) {
             eprintln!("SIDEBAR native paint FAIL: {probes:?}");
             std::process::exit(1);
         }
-        eprintln!("SIDEBAR native PASS: {cascade}; {drawn}/72 Menlo draws (the rest larger than the display), flat and rounded normal/compact/comfortable layouts at 4 sizes, collapse/expand, menu isolation, PR title/stats glyphs, GitHub auth fixtures, right-click dialogs and Unicode fields at 2 sizes; host routing, disabled selection, scoped repositories, resized host/agent glyphs, independent scroll, agent summary overflow and decoy key window");
+        eprintln!("SIDEBAR native PASS: {cascade}; {drawn} settled native draws; sidebar layouts, visibility, agent summary and supported platform fixtures passed");
         std::process::exit(0);
     })
     .detach();

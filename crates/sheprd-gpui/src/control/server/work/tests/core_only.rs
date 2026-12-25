@@ -18,7 +18,7 @@ fn a_core_only_workspace_beside_herdr_is_unsupported(cx: &mut gpui::TestAppConte
         view
     });
     view.update(cx, |view, cx| {
-        let scope = crate::browser::scope(&view.endpoints[0]);
+        let scope = crate::browser::core_scope(&view.endpoints[0]);
         let id = TerminalId::new("t1").unwrap();
         let location = Location::core_terminal(Panes::single(id.clone()), false);
         // A workspace the app keeps, which Herdr does not list.
@@ -67,7 +67,7 @@ fn a_kept_workspace_is_found_from_its_terminal(cx: &mut gpui::TestAppContext) {
                     cx,
                 )?;
                 let tab = view.core_terminals.tab_of(&terminal)?;
-                let scope = crate::browser::scope(&view.endpoints[0]);
+                let scope = crate::browser::core_scope(&view.endpoints[0]);
                 view.core_terminals.place_for_test(tab, scope, &id);
                 Some(id)
             })
@@ -124,7 +124,7 @@ fn restore_from_a_core_terminal_opens_its_kept_checkouts_checkpoints(
                 )
                 .unwrap();
             let tab = view.core_terminals.tab_of(&terminal).unwrap();
-            let scope = crate::browser::scope(&view.endpoints[0]);
+            let scope = crate::browser::core_scope(&view.endpoints[0]);
             view.core_terminals.place_for_test(tab, scope, &id);
             let from_core = Caller {
                 terminal_id: Some("t1".into()),

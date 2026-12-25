@@ -3,6 +3,19 @@
 use super::*;
 use gpui::{MouseButton, MouseDownEvent};
 
+#[gpui::test]
+fn sidebar_labels_fit_and_remeasure_when_resized(cx: &mut gpui::TestAppContext) {
+    let (fixture, cx) = cx.add_window_view(|window, cx| {
+        crate::bind_keys(cx);
+        let view = cx.new(|cx| fixture_window(window, cx));
+        cx.observe(&view, |_, _, cx| cx.notify()).detach();
+        SidebarFixture(view)
+    });
+    check_text_allocation(cx);
+    check_row_geometry(cx);
+    check_sidebar_resize(&fixture, cx);
+}
+
 pub(super) fn check_text_allocation(cx: &mut gpui::VisualTestContext) {
     cx.simulate_resize(size(px(800.), px(600.)));
     cx.run_until_parked();

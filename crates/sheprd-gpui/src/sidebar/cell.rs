@@ -34,6 +34,8 @@ pub(super) struct RowContext<'a> {
     pub(super) look: SidebarLook,
     /// Full sidebar width, divider included.
     pub(super) width: f32,
+    /// Device pixels per logical pixel for snapped text budgets.
+    pub(super) scale: f32,
     /// How far workspace rows step in under their host's header: zero while
     /// a single host shows no header to nest under.
     pub(super) nest: f32,

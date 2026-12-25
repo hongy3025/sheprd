@@ -3,9 +3,11 @@
 //! requests to the daemon and report what came back.
 
 // i18n: migrated
+mod checkout;
 mod custom_commands;
 mod dispatch;
 mod favorite;
+mod group;
 mod kept;
 mod kept_worktrees;
 mod move_to_window;
@@ -17,6 +19,7 @@ mod reuse;
 mod sandbox_images;
 mod scripts;
 
+pub(super) use checkout::{is_main_of, known_worktree, main_checkout};
 pub(super) use kept_worktrees::Ask;
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 pub(crate) use kept_worktrees::Landing as KeptLanding;
@@ -26,7 +29,9 @@ pub(crate) use move_to_window::group_for as space_group_for;
 use super::{Page, WorkspaceAction, WorkspaceMenuAction, state::Deletion};
 use crate::window_ownership::SpaceGroup;
 use crate::{SheprdWindow, dialog_input::DialogInput, i18n::fl};
+use checkout::{left_checkout, new_worktree_source};
 use gpui::{prelude::*, *};
+use group::{close_members, heads_group};
 use popover::Label;
 use sheprd_client::{
     Method,
@@ -360,59 +365,6 @@ impl NewWorktreeUnavailable {
     }
 }
 
-/// Whether `workspace` is a main checkout whose directory is no longer inside
-/// the repository Herdr keeps for it. A linked checkout's own path is not in
-/// the snapshot, so it is never judged.
-fn left_checkout(workspace: &ClientShellWorkspace) -> bool {
-    workspace.worktree.as_ref().is_some_and(|tree| {
-        !tree.is_linked_worktree
-            && crate::worktree::left_checkout(&tree.key, &workspace.new_workspace_cwd)
-    })
-}
-
-/// The repository `workspace` is in, as far as it can be trusted: none for a
-/// main checkout whose shell has left the repository Herdr keeps for it.
-pub(super) fn known_worktree(workspace: &ClientShellWorkspace) -> Option<ClientShellWorktree> {
-    workspace
-        .worktree
-        .clone()
-        .filter(|_| !left_checkout(workspace))
-}
-
-/// The workspace focused when the new worktree shortcut is pressed, once it
-/// is known to have a source for one.
-fn new_worktree_source(snapshot: &ClientShellSnapshot) -> Result<String, NewWorktreeUnavailable> {
-    let focused = snapshot
-        .workspaces
-        .iter()
-        .find(|w| Some(&w.workspace_id) == snapshot.focused_workspace_id.as_ref())
-        .ok_or(NewWorktreeUnavailable::NoWorkspace)?;
-    WorkspaceTarget::for_new_worktree(snapshot, focused)?;
-    Ok(focused.workspace_id.clone())
-}
-
-/// The open main checkout of `tree`'s repository, through which the daemon
-/// lists, opens, and creates that repository's worktrees. One whose shell has
-/// left the repository no longer stands for it.
-pub(super) fn main_checkout<'a>(
-    snapshot: &'a ClientShellSnapshot,
-    tree: &ClientShellWorktree,
-) -> Option<&'a ClientShellWorkspace> {
-    snapshot
-        .workspaces
-        .iter()
-        .find(|w| is_main_of(w, tree) && !left_checkout(w))
-}
-
-/// Whether the daemon keeps `workspace` as `tree`'s main checkout, wherever
-/// its shell is now.
-pub(super) fn is_main_of(workspace: &ClientShellWorkspace, tree: &ClientShellWorktree) -> bool {
-    workspace
-        .worktree
-        .as_ref()
-        .is_some_and(|other| other.key == tree.key && !other.is_linked_worktree)
-}
-
 /// The name a new tab dialog proposes: the next number in its workspace, as
 /// Herdr numbers an unnamed tab.
 pub(super) fn suggested_tab_name(snapshot: &ClientShellSnapshot, workspace: &str) -> String {
@@ -441,49 +393,6 @@ pub(super) fn suggested_workspace_name(cwd: &str) -> String {
 pub(super) fn chosen_label<'a>(text: &'a str, suggested: Option<&str>) -> Option<&'a str> {
     let text = text.trim();
     (!text.is_empty() && Some(text) != suggested).then_some(text)
-}
-
-/// The workspaces closing `workspace` closes: its whole group when it is its
-/// repository's only parent and linked worktrees hang off it, else itself.
-/// Like the TUI, a parent beside another parent closes alone.
-fn close_members(snapshot: &ClientShellSnapshot, workspace: &ClientShellWorkspace) -> Vec<String> {
-    let alone = || vec![workspace.workspace_id.clone()];
-    let Some(tree) = workspace
-        .worktree
-        .as_ref()
-        .filter(|tree| !tree.is_linked_worktree)
-    else {
-        return alone();
-    };
-    let mut members = Vec::new();
-    for w in &snapshot.workspaces {
-        match &w.worktree {
-            Some(other) if other.key == tree.key => {
-                if w.workspace_id != workspace.workspace_id && !other.is_linked_worktree {
-                    return alone();
-                }
-                members.push(w.workspace_id.clone());
-            }
-            _ => {}
-        }
-    }
-    members.sort();
-    members
-}
-
-/// Whether `workspace` is a parent with linked worktrees of its repository open.
-fn heads_group(snapshot: &ClientShellSnapshot, workspace: &ClientShellWorkspace) -> bool {
-    workspace
-        .worktree
-        .as_ref()
-        .filter(|tree| !tree.is_linked_worktree)
-        .is_some_and(|tree| {
-            snapshot.workspaces.iter().any(|w| {
-                w.worktree
-                    .as_ref()
-                    .is_some_and(|other| other.key == tree.key && other.is_linked_worktree)
-            })
-        })
 }
 
 impl SheprdWindow {
@@ -690,7 +599,7 @@ impl SheprdWindow {
             }
             items.extend(self.teleport_items());
             self.append_custom_command_items(&target.id, &mut items);
-            return items;
+            return Self::workspace_items_in_draw_order(items);
         }
         let mut items = vec![if target.muted {
             (WorkspaceMenuAction::Unmute, Label::UNMUTE)
@@ -759,7 +668,25 @@ impl SheprdWindow {
                 Label::DELETE_WORKTREE,
             ));
         }
-        items
+        Self::workspace_items_in_draw_order(items)
+    }
+
+    fn workspace_items_in_draw_order(
+        items: Vec<(WorkspaceMenuAction, Label)>,
+    ) -> Vec<(WorkspaceMenuAction, Label)> {
+        let (tiles, rest) = popover::layout(&items);
+        let delete = WorkspaceMenuAction::Dialog(WorkspaceAction::DeleteWorktree);
+        let mut ordered = Vec::with_capacity(items.len());
+        ordered.extend(items.into_iter().filter(|(action, _)| action.in_header()));
+        ordered.extend(
+            tiles
+                .into_iter()
+                .filter(|tile| tile.enabled)
+                .map(|tile| (tile.action, tile.label)),
+        );
+        ordered.extend(rest.iter().copied().filter(|(action, _)| *action != delete));
+        ordered.extend(rest.into_iter().filter(|(action, _)| *action == delete));
+        ordered
     }
 
     fn append_custom_command_items(

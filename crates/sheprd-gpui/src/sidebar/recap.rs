@@ -274,6 +274,7 @@ impl SheprdWindow {
                 .items_center()
                 .justify_center()
                 .bg(rgba(backdrop))
+                .on_key_down(cx.listener(Self::key_down))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_scroll(|_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {

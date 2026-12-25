@@ -106,6 +106,7 @@ pub use ssh::{
     remote_config_value, remote_origin_url, resolve_destination, scan_host_key, set_host_keys,
     set_unverified_hosts, trust_host_key,
 };
+pub use ssh::{command_api_bridge, ssh_api_bridge};
 pub use surface_images::{
     ImageStore, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, MAX_IMAGES, MAX_PLACEMENTS, SurfaceImage,
     SurfaceImages, valid_asset,

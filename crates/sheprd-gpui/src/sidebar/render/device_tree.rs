@@ -51,6 +51,7 @@ impl SheprdWindow {
         indicators: Indicators,
         look: SidebarLook,
         width: f32,
+        scale: f32,
         cx: &mut Context<Self>,
     ) -> (Stateful<Div>, usize, Option<usize>) {
         let Some(endpoint) = self.endpoints.get(index) else {
@@ -80,6 +81,7 @@ impl SheprdWindow {
             theme,
             look,
             width,
+            scale,
             nest: look.nest_indent(),
             mark: wash::HostMark::resolve(
                 &self.config.sidebar_style,

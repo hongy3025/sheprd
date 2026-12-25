@@ -35,6 +35,7 @@ mod menu_overlay;
 mod nested_agents;
 mod workspace_rows;
 
+use drag_capture::cross_window_drop_preview_row;
 pub(super) use header::header;
 pub(crate) use nested_agents::NestedReveal;
 
@@ -46,6 +47,7 @@ impl SheprdWindow {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let width = sidebar_width(self.sidebar_width, f32::from(window.viewport_size().width));
+        let scale = window.scale_factor();
         let split = self.sidebar_split.unwrap_or(0.5).clamp(0.1, 0.9);
         let look = layout::for_config(&self.config, self.fill());
         let rows = layout_for(self.config.layout.mode);
@@ -202,8 +204,15 @@ impl SheprdWindow {
                 continue;
             }
             if devices {
-                let (list, rows, focused) =
-                    self.append_device_agents(spaces, endpoint_index, indicators, look, width, cx);
+                let (list, rows, focused) = self.append_device_agents(
+                    spaces,
+                    endpoint_index,
+                    indicators,
+                    look,
+                    width,
+                    scale,
+                    cx,
+                );
                 spaces = list;
                 if let Some(row) = focused {
                     highlighted[0] = Some(space_rows + row);
@@ -217,6 +226,7 @@ impl SheprdWindow {
                 theme,
                 look,
                 width,
+                scale,
                 nest: if multi { look.nest_indent() } else { 0. },
                 mark,
                 host: (multi && endpoint_id != crate::endpoint::LOCAL)
@@ -707,7 +717,7 @@ impl SheprdWindow {
         }
         if agents_panel {
             (agents, agent_count, highlighted[1]) =
-                self.append_agent_rows(agents, indicators, look, width, cx);
+                self.append_agent_rows(agents, indicators, look, width, scale, cx);
         }
         if sliding {
             window.request_animation_frame();
@@ -951,46 +961,4 @@ impl SheprdWindow {
                 drop_dragged,
             ))
     }
-}
-
-fn cross_window_drop_preview_row(
-    preview: &reorder::CrossWindowDropPreview,
-    content_x: f32,
-    font_size: f32,
-    theme: &crate::config::Theme,
-    look: layout::SidebarLook,
-) -> impl IntoElement {
-    let accent = theme.primary();
-    let label = if preview.child_count > 0 {
-        format!("{} (+{})", preview.label, preview.child_count)
-    } else {
-        preview.label.clone()
-    };
-    div()
-        .id("cross-window-drop-preview")
-        .debug_selector(|| "cross-window-drop-preview".into())
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(look.density.gap()))
-        .mx(px(content_x))
-        .my(px(2.))
-        .px(px(look.density.gap()))
-        .py(px(3.))
-        .rounded(px(4.))
-        .bg(rgba((accent << 8) | 0x22))
-        .border_1()
-        .border_color(rgba((accent << 8) | 0x80))
-        .text_size(px(font_size))
-        .text_color(rgb(accent))
-        .font_weight(FontWeight::MEDIUM)
-        .child(
-            div()
-                .w(px(6.))
-                .h(px(6.))
-                .flex_none()
-                .rounded_full()
-                .bg(rgb(accent)),
-        )
-        .child(div().flex_1().min_w_0().truncate().child(label))
 }

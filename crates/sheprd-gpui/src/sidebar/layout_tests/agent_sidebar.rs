@@ -211,6 +211,37 @@ fn recap_click_is_modal_and_does_not_navigate_or_send_input(cx: &mut gpui::TestA
 }
 
 #[gpui::test]
+fn escape_from_the_focused_recap_closes_it_without_terminal_input(cx: &mut gpui::TestAppContext) {
+    let (view, cx) = sidebar_view(cx, true);
+    draw_sidebar(cx);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            assert!(view.open_agent_recap(crate::endpoint::LOCAL, "w1:p1", window, cx));
+        });
+    });
+    draw_sidebar(cx);
+    cx.update(|window, cx| {
+        let view = view.read(cx);
+        assert!(
+            view.agent_recap
+                .as_ref()
+                .unwrap()
+                .focus()
+                .is_focused(window)
+        );
+    });
+    cx.simulate_keystrokes("escape");
+    cx.executor().advance_clock(crate::motion::LEAVE * 2);
+    cx.run_until_parked();
+    draw_sidebar(cx);
+    view.read_with(cx, |view, _| {
+        assert!(view.agent_recap.is_none());
+        assert!(view.pending_navigation.is_none());
+        assert_eq!(view.pending_input.len(), 0);
+    });
+}
+
+#[gpui::test]
 fn an_open_recap_keeps_its_captured_message_after_a_boot_change(cx: &mut gpui::TestAppContext) {
     let (view, cx) = sidebar_view(cx, true);
     draw_sidebar(cx);

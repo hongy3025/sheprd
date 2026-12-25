@@ -94,6 +94,21 @@ pub(super) fn bridge_command(path: &str, session: &str, idle_timeout: bool) -> S
     ))
 }
 
+/// Discover an API-capable executable without starting or installing a daemon.
+pub(super) fn api_bridge_command(session: &str) -> String {
+    let args = ["--session", session, "remote-api-bridge"]
+        .iter()
+        .map(|arg| quote_windows_command_line_arg(arg))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let ready = String::from_utf8_lossy(READY.trim_ascii_end());
+    encoded_command(&format!(
+        r#"$herdrPaths = [System.Collections.Generic.List[string]]::new(); function Add-HerdrPath([string]$CandidatePath) {{ if ([string]::IsNullOrWhiteSpace($CandidatePath) -or -not (Test-Path -LiteralPath $CandidatePath -PathType Leaf)) {{ return }}; $fullPath = [System.IO.Path]::GetFullPath($CandidatePath); if ($herdrPaths -notcontains $fullPath) {{ $herdrPaths.Add($fullPath) }} }}; $pathCommand = Get-Command herdr.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1; if ($null -ne $pathCommand) {{ Add-HerdrPath $pathCommand.Source }}; $userSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; Get-CimInstance Win32_Process -Filter "Name = 'herdr.exe' OR Name = 'herdr-dev.exe'" -ErrorAction SilentlyContinue | ForEach-Object {{ $owner = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction SilentlyContinue; if ($owner.ReturnValue -eq 0 -and $owner.Sid -eq $userSid) {{ Add-HerdrPath $_.ExecutablePath }} }}; $herdrHome = if ([string]::IsNullOrWhiteSpace($env:HERDR_HOME)) {{ Join-Path $env:USERPROFILE '.herdr' }} else {{ $env:HERDR_HOME }}; $activeJunction = Get-Item -LiteralPath (Join-Path $herdrHome 'packages\standalone\current') -Force -ErrorAction SilentlyContinue; if ($null -ne $activeJunction -and -not [string]::IsNullOrWhiteSpace([string]$activeJunction.Target)) {{ Add-HerdrPath (Join-Path ([string]$activeJunction.Target) 'herdr.exe') }}; foreach ($herdrPath in $herdrPaths) {{ try {{ $capability = (& $herdrPath --session {session} remote-api-bridge --check 2>$null) -join ''; if ($LASTEXITCODE -ne 0 -or $capability -cne 'herdr-api-bridge-v1') {{ continue }} }} catch {{ continue }}; [Console]::Out.WriteLine(); [Console]::Out.WriteLine('{ready}'); [Console]::Out.Flush(); $process = Start-Process -FilePath $herdrPath -ArgumentList {args} -NoNewWindow -PassThru -ErrorAction Stop; $null = $process.Handle; $process.WaitForExit(); exit $process.ExitCode }}; exit 127"#,
+        session = quote_powershell_arg(session),
+        args = quote_powershell_arg(&args),
+    ))
+}
+
 /// `script` as a `powershell.exe` command line, encoded as UTF-16LE base64
 /// so neither `cmd.exe` nor PowerShell as the login shell reinterprets it.
 pub(crate) fn encoded_command(script: &str) -> String {

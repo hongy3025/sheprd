@@ -33,6 +33,7 @@ fn the_slot_dot_follows_a_configured_leading_state_icon() {
         theme: &theme,
         look: layout::for_mode(LayoutMode::Superset),
         width: 232.,
+        scale: 1.,
         nest: 0.,
         mark: Default::default(),
         host: None,

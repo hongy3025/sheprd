@@ -134,6 +134,86 @@ fn the_keyboard_walks_actions_in_the_order_they_are_drawn(cx: &mut gpui::TestApp
 }
 
 #[gpui::test]
+fn arrow_keys_skip_disabled_actions_and_walk_the_worktree_in_draw_order(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (view, cx) = cx.add_window_view(sidebar::layout_tests::fixture_window);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.live.status = crate::state::ConnectionStatus::Connected;
+            view.open_workspace_menu("w4", Default::default(), window, cx);
+            let folder = view.menu.target.as_ref().unwrap().folder.clone().unwrap();
+            view.config.favorite_spaces.push(folder);
+        })
+    });
+    let actions = cx.update(|_, cx| {
+        let view = view.read(cx);
+        let items = view.workspace_items();
+        let (tiles, rest) = layout(&items);
+        assert!(tiles.iter().any(|tile| !tile.enabled));
+        assert!(view.workspace_action_disabled(WorkspaceMenuAction::Favorite));
+        let delete = WorkspaceMenuAction::Dialog(WorkspaceAction::DeleteWorktree);
+        let drawn: Vec<_> = items
+            .iter()
+            .copied()
+            .filter(|(action, _)| action.in_header())
+            .chain(
+                tiles
+                    .into_iter()
+                    .filter(|tile| tile.enabled)
+                    .map(|tile| (tile.action, tile.label)),
+            )
+            .chain(rest.iter().copied().filter(|(action, _)| *action != delete))
+            .chain(rest.iter().copied().filter(|(action, _)| *action == delete))
+            .filter(|(action, _)| !view.workspace_action_disabled(*action))
+            .map(|(action, _)| action)
+            .collect();
+        assert_eq!(drawn.last(), Some(&delete));
+        drawn
+    });
+    for expected in &actions {
+        cx.simulate_keystrokes("down");
+        cx.update(|_, cx| assert_eq!(view.read(cx).menu.workspace_selected, Some(*expected)));
+    }
+    for expected in actions.iter().rev().skip(1).chain(actions.last()) {
+        cx.simulate_keystrokes("up");
+        cx.update(|_, cx| assert_eq!(view.read(cx).menu.workspace_selected, Some(*expected)));
+    }
+}
+
+#[gpui::test]
+fn teleported_tiles_are_walked_before_the_close_tile(cx: &mut gpui::TestAppContext) {
+    use WorkspaceMenuAction::*;
+    let (view, cx) = cx.add_window_view(sidebar::layout_tests::fixture_window);
+    cx.update(|window, cx| {
+        view.update(cx, |view, cx| {
+            view.live.status = crate::state::ConnectionStatus::Connected;
+            view.teleport_marks.add(crate::teleport::Mark {
+                endpoint: crate::endpoint::LOCAL.into(),
+                repo_key: sidebar::layout_tests::REPO_KEY.into(),
+                branch: "worktree/sidebar-child".into(),
+                destination: crate::teleport::MarkDestination {
+                    endpoint: "ssh:box".into(),
+                    label: "Box".into(),
+                    repo_key: "/home/me/agent-launcher/.git".into(),
+                    workspace_id: "w9".into(),
+                },
+            });
+            view.open_workspace_menu("w4", Default::default(), window, cx);
+            view.menu.workspace_selected = Some(Dialog(WorkspaceAction::Rename));
+        })
+    });
+    for expected in [
+        GoToTeleported,
+        ClearTeleported,
+        Dialog(WorkspaceAction::Close),
+    ] {
+        cx.simulate_keystrokes("right");
+        cx.update(|_, cx| assert_eq!(view.read(cx).menu.workspace_selected, Some(expected)));
+    }
+}
+
+#[gpui::test]
 fn rows_and_the_delete_strip_share_icon_and_label_columns(cx: &mut gpui::TestAppContext) {
     use gpui::{Bounds, Pixels, px};
     let (view, cx) = cx.add_window_view(sidebar::layout_tests::fixture_window);

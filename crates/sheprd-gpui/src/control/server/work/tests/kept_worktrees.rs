@@ -29,7 +29,7 @@ fn scripts_and_listing_accept_an_app_kept_checkout_without_herdr(cx: &mut gpui::
                 .open_kept_workspace(None, std::path::Path::new(folder), location, window, cx)
                 .unwrap();
             let tab = view.core_terminals.tab_of(&terminal).unwrap();
-            let scope = crate::browser::scope(&view.endpoints[0]);
+            let scope = crate::browser::core_scope(&view.endpoints[0]);
             view.core_terminals.place_for_test(tab, scope, &id);
             let caller = Caller {
                 terminal_id: Some("t1".into()),

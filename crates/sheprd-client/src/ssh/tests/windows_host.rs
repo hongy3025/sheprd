@@ -18,6 +18,28 @@ fn decoded(command: &str) -> String {
     String::from_utf16(&utf16).unwrap()
 }
 
+#[test]
+fn api_bridge_quotes_windows_session_and_checks_capability() {
+    let script = decoded(&powershell::api_bridge_command("work'; throw 'injected"));
+    assert!(script.contains("'work''; throw ''injected'"));
+    assert!(script.contains("remote-api-bridge --check"));
+    assert!(script.contains("herdr-api-bridge-v1"));
+    assert!(script.contains("Start-Process -FilePath $herdrPath"));
+}
+
+#[test]
+fn api_bridge_rejects_invalid_ssh_target_and_session_before_connecting() {
+    let stop = AtomicBool::new(false);
+    assert!(matches!(
+        ssh_api_bridge("-oProxyCommand=bad", "work", &stop),
+        Err(crate::Error::Ssh(Error::InvalidTarget))
+    ));
+    assert!(matches!(
+        ssh_api_bridge("example.org", "../bad", &stop),
+        Err(crate::Error::InvalidSession)
+    ));
+}
+
 /// One probe block as a Windows host prints it, with CRLF line endings.
 fn block(path: &str, client: &str, server: &str) -> String {
     format!(

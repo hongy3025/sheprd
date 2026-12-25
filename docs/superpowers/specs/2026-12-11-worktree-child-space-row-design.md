@@ -25,6 +25,14 @@ Nested worktree child Spaces currently use their branch as the row title, hiding
 
 For each visible expanded worktree group, request one `worktree.list` from the owning endpoint and cache each returned path by endpoint, boot ID, and `open_workspace_id`. Coalesce in-flight requests per repository; discard responses whose endpoint boot or workspace membership has changed. Until an exact path arrives, retain the current title rather than substituting `cwd` or guessing from the branch.
 
+An inactive client surface cannot issue this request. For such endpoints, use
+the daemon's independent read-only API on a bounded background worker, and
+accept its answer only when its repository key and the endpoint's boot and
+workspace membership still match. Never activate a surface or focus another
+host for the lookup. If the API socket cannot be identified or reached, retain
+the current label and try the existing client request when the user next
+activates that endpoint.
+
 For a resolved child row, show the path basename on line one and reuse the existing pane-strip badge renderer and preference. If the workspace has a custom label, keep it as a muted secondary segment on that line. Line two is `Workspace.branch`; line three is the existing `WorkspaceStatus` summary when present. No placeholder content is added when the existing summary is absent.
 
 ## Builder decisions
