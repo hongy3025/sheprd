@@ -1,9 +1,45 @@
 use super::*;
 
-pub(super) fn run(handle: WindowHandle<SheprdWindow>, cx: &mut AsyncApp) -> Result<()> {
+async fn resize(
+    handle: WindowHandle<SheprdWindow>,
+    expected: Size<Pixels>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    handle.update(cx, |_, window, _| window.resize(expected))?;
+    // Windows delivers a resize asynchronously; drawing immediately uses the old viewport.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let (actual, scale) = handle.update(cx, |_, window, _| {
+            (window.viewport_size(), window.scale_factor())
+        })?;
+        if sidebar::layout_tests::native_size_settled(actual, expected, scale) {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            bail!(
+                "worktree fixture resize to {expected:?} timed out: got {actual:?} at scale {scale}"
+            );
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(10))
+            .await;
+    }
+}
+
+pub(super) async fn run_after_short_window(
+    handle: WindowHandle<SheprdWindow>,
+    cx: &mut AsyncApp,
+) -> Result<()> {
+    // Reproduce the smaller viewport left by the preceding native fixture.
+    resize(handle, fixture_size(640., 500.), cx).await?;
+    run(handle, cx).await
+}
+
+pub(super) async fn run(handle: WindowHandle<SheprdWindow>, cx: &mut AsyncApp) -> Result<()> {
     use crate::config::{Density, LayoutMode, Style};
     use sidebar::layout_tests::PaintedProbes;
 
+    resize(handle, fixture_size(900., 600.), cx).await?;
     const DIRECTORY: &str = "native-checkout";
     const BRANCH: &str = "feature/native-worktree-branch";
     const ALIAS: &str = "native-alias";
@@ -41,7 +77,6 @@ pub(super) fn run(handle: WindowHandle<SheprdWindow>, cx: &mut AsyncApp) -> Resu
                 view.config.layout.mode = mode;
                 cx.notify();
             });
-            window.resize(fixture_size(900., 600.));
             cx.default_global::<PaintedProbes>().0.clear();
             window.refresh();
             window.draw(cx).clear(cx);
@@ -60,7 +95,9 @@ pub(super) fn run(handle: WindowHandle<SheprdWindow>, cx: &mut AsyncApp) -> Resu
                 || branch.glyph_text.is_empty()
                 || directory.bounds.top() >= branch.bounds.top()
             {
-                bail!("worktree directory or branch is clipped or out of order");
+                bail!(
+                    "worktree row failed at width {width}, mode {mode:?}, custom {custom_label}: directory={directory:?}, branch={branch:?}"
+                );
             }
             Ok(())
         })??;

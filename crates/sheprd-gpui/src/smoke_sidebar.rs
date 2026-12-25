@@ -83,7 +83,7 @@ pub fn start_sidebar(handle: WindowHandle<SheprdWindow>, cx: &mut App) {
         let timer = cx.background_executor().clone();
         cx.spawn(async move |cx| {
             timer.timer(Duration::from_millis(100)).await;
-            match worktree_rows::run(handle, cx) {
+            match worktree_rows::run_after_short_window(handle, cx).await {
                 Ok(()) => {
                     eprintln!("WORKTREE ROWS native PASS");
                     std::process::exit(0);
@@ -824,7 +824,7 @@ pub fn start_sidebar(handle: WindowHandle<SheprdWindow>, cx: &mut App) {
             eprintln!("SIDEBAR native agent summary FAIL: {error:#}");
             std::process::exit(1);
         }
-        if let Err(error) = worktree_rows::run(handle, cx) {
+        if let Err(error) = worktree_rows::run(handle, cx).await {
             eprintln!("SIDEBAR native worktree rows FAIL: {error:#}");
             std::process::exit(1);
         }
