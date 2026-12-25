@@ -447,6 +447,19 @@ size = 12
 # starts any host's automation daemon; daemons already running keep running.
 # automations = true
 
+# Individual activity icons. Hiding an icon leaves its section available
+# through commands and shortcuts; Workspaces and Settings always stay visible.
+[sidebar.icons]
+overview = true
+pull-requests = true
+issues = true
+tasks = true
+security = true
+automations = true
+ports = true
+usage = true
+traces = true
+
 # A colour per host, keyed by the host's name in the sidebar, as #rgb or
 # #rrggbb. It washes the host's header, its workspace rows, and its agents'
 # rows faintly, so a long list reads by colour. Names with spaces go in quotes.

@@ -7,6 +7,7 @@ use super::Error;
 use super::fonts::FontSettings;
 use crate::Result;
 use serde::Deserialize;
+use sheprd_control_protocol::ActivityPanel;
 use std::collections::BTreeMap;
 
 /// Spacing the config file sets over the active layout's numbers. Unset keys
@@ -130,6 +131,8 @@ pub struct SidebarStyle {
     /// the sidebar and terminals, or an orchestrator section. On unless
     /// turned off.
     pub activity_bar: bool,
+    /// Per-icon visibility on the activity bar; absent entries are shown.
+    pub activity_icons: BTreeMap<String, bool>,
     /// `automations`: the bar's Automations section, and Sheprd reading
     /// and starting each host's `herdr-automate`. On unless turned off.
     pub automations: bool,
@@ -152,6 +155,7 @@ impl Default for SidebarStyle {
     fn default() -> Self {
         Self {
             activity_bar: true,
+            activity_icons: BTreeMap::new(),
             automations: true,
             ports_count: true,
             change_counts: ChangeCounts::default(),
@@ -161,6 +165,17 @@ impl Default for SidebarStyle {
             overrides: SidebarOverrides::default(),
             select: SelectMode::default(),
         }
+    }
+}
+
+impl SidebarStyle {
+    pub(crate) fn activity_icon_visible(&self, panel: ActivityPanel) -> bool {
+        panel == ActivityPanel::Workspaces
+            || self
+                .activity_icons
+                .get(panel.name())
+                .copied()
+                .unwrap_or(true)
     }
 }
 
@@ -191,14 +206,31 @@ pub(super) struct SidebarSettings {
     pub(super) coordinator_suffix: Option<String>,
     pub(super) hosts: BTreeMap<String, String>,
     pub(super) activity_bar: Option<bool>,
+    pub(super) activity_icons: BTreeMap<String, bool>,
     pub(super) automations: Option<bool>,
     pub(super) ports_count: Option<bool>,
 }
 
 impl SidebarSettings {
+    pub(super) fn retain_known_activity_icons(&mut self) -> Vec<String> {
+        let mut unknown = Vec::new();
+        self.activity_icons.retain(|name, _| {
+            if ActivityPanel::parse(name).is_none() {
+                unknown.push(format!("sidebar.icons.{name}"));
+                false
+            } else {
+                true
+            }
+        });
+        unknown
+    }
+
     /// The validated style, with host colours parsed.
     pub(super) fn style(&self) -> Result<SidebarStyle> {
         self.overrides.validate()?;
+        if self.activity_icons.get(ActivityPanel::Workspaces.name()) == Some(&false) {
+            return Err(Error::InvalidSidebarWorkspacesIcon.into());
+        }
         let hosts = self
             .hosts
             .iter()
@@ -213,6 +245,7 @@ impl SidebarSettings {
             .collect::<Result<_, Error>>()?;
         Ok(SidebarStyle {
             activity_bar: self.activity_bar.unwrap_or(true),
+            activity_icons: self.activity_icons.clone(),
             automations: self.automations.unwrap_or(true),
             ports_count: self.ports_count.unwrap_or(true),
             change_counts: self.change_counts,
@@ -265,6 +298,7 @@ impl<'de> Deserialize<'de> for SidebarSettings {
                             settings.coordinator_suffix = Some(map.next_value()?);
                         }
                         "activity_bar" => settings.activity_bar = Some(map.next_value()?),
+                        "icons" => settings.activity_icons = map.next_value()?,
                         "automations" => settings.automations = Some(map.next_value()?),
                         "ports_count" => settings.ports_count = Some(map.next_value()?),
                         "hosts" => settings.hosts = map.next_value()?,

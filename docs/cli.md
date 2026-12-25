@@ -290,6 +290,7 @@ not take it either.
 | --- | --- |
 | `config [path]` | The settings files (no app needed) |
 | `config get\|set\|unset KEY [VALUE]` | Read or change `config-gpui.local.toml`, keeping its comments. A value that would not load, or an unknown key, is refused and nothing is written; the app applies the rest at once (no app needed) |
+| `config get\|set\|unset sidebar.icons.NAME [true\|false]` | Show or hide an activity icon, for example `sidebar.icons.usage`; this does not disable its section |
 | `config check` | Report invalid settings, exit 1 if any |
 | `config get\|set\|unset link_handlers [ARRAY]` | Read or configure explicit [Herdr 2 link-handler adapters](link-handlers.md); execution still requires a terminal link click |
 | `config get\|set\|unset link_plugins [ARRAY]` | Opt in to installed plugin directories on exact hosts; read only link actions with manifest platform filtering, never startup/build/event hooks |

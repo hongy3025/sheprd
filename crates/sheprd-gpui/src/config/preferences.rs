@@ -87,6 +87,11 @@ pub(crate) enum Preference {
     SidebarSelect(SelectMode),
     /// `[sidebar] activity_bar`: whether the icon column leads the window.
     SidebarActivityBar(bool),
+    /// One activity icon; hiding it does not disable its section.
+    SidebarActivityIcon {
+        name: &'static str,
+        visible: bool,
+    },
     /// `[sidebar] automations`: whether the bar shows Automations.
     SidebarAutomations(bool),
     /// `[sidebar] ports_count`: whether the bar counts the servers this
@@ -295,6 +300,24 @@ impl Config {
                 ),
                 Preference::SidebarActivityBar(value) => {
                     (Some("sidebar"), "activity_bar", Some(value.into()))
+                }
+                Preference::SidebarActivityIcon { name, visible } => {
+                    let sidebar = document
+                        .entry("sidebar")
+                        .or_insert(toml_edit::Item::Table(toml_edit::Table::new()))
+                        .as_table_like_mut()
+                        .ok_or(crate::herdr_settings::Error::Table("sidebar"))?;
+                    let icons = sidebar
+                        .entry("icons")
+                        .or_insert(toml_edit::Item::Table(toml_edit::Table::new()))
+                        .as_table_like_mut()
+                        .ok_or(crate::herdr_settings::Error::Table("sidebar.icons"))?;
+                    let mut value = toml_edit::Value::from(visible);
+                    if let Some(previous) = icons.get(name).and_then(toml_edit::Item::as_value) {
+                        *value.decor_mut() = previous.decor().clone();
+                    }
+                    icons.insert(name, toml_edit::Item::Value(value));
+                    return write_config(path, &document.to_string());
                 }
                 Preference::SidebarAutomations(value) => {
                     (Some("sidebar"), "automations", Some(value.into()))

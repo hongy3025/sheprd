@@ -7,6 +7,7 @@ use std::sync::{
 };
 
 mod activity_bar_windows;
+mod activity_icons;
 mod appearance_messages;
 mod config_watch;
 mod custom_commands;

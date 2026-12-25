@@ -4,6 +4,7 @@ use crate::settings_window::inputs::NumberField;
 use core::prelude::v1::test;
 
 mod activity_bar;
+mod activity_icons;
 mod agents_placement;
 mod automations;
 mod backdrop;

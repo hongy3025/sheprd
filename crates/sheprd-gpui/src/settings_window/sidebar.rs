@@ -20,6 +20,7 @@ pub(super) enum SidebarKey {
     Select,
     DeviceFooter,
     ActivityBar,
+    ActivityIcon(&'static str),
     Automations,
     PortsCount,
     ChangeCounts,
@@ -51,6 +52,14 @@ impl SidebarKey {
             Self::Select => to.select = from.select,
             Self::DeviceFooter => to.device_footer = from.device_footer,
             Self::ActivityBar => to.activity_bar = from.activity_bar,
+            Self::ActivityIcon(name) => match from.activity_icons.get(*name) {
+                Some(visible) => {
+                    to.activity_icons.insert((*name).to_owned(), *visible);
+                }
+                None => {
+                    to.activity_icons.remove(*name);
+                }
+            },
             Self::Automations => to.automations = from.automations,
             Self::PortsCount => to.ports_count = from.ports_count,
             Self::ChangeCounts => to.change_counts = from.change_counts,
@@ -76,6 +85,10 @@ impl SidebarKey {
             Self::Select => Preference::SidebarSelect(style.select),
             Self::DeviceFooter => Preference::SidebarDeviceFooter(style.device_footer),
             Self::ActivityBar => Preference::SidebarActivityBar(style.activity_bar),
+            Self::ActivityIcon(name) => Preference::SidebarActivityIcon {
+                name: *name,
+                visible: style.activity_icons.get(*name).copied().unwrap_or(true),
+            },
             Self::Automations => Preference::SidebarAutomations(style.automations),
             Self::PortsCount => Preference::SidebarPortsCount(style.ports_count),
             Self::ChangeCounts => Preference::SidebarChangeCounts(style.change_counts),
@@ -96,6 +109,9 @@ impl SidebarKey {
             Self::Select => before.select != after.select,
             Self::DeviceFooter => before.device_footer != after.device_footer,
             Self::ActivityBar => before.activity_bar != after.activity_bar,
+            Self::ActivityIcon(name) => {
+                before.activity_icons.get(*name) != after.activity_icons.get(*name)
+            }
             Self::Automations => before.automations != after.automations,
             Self::PortsCount => before.ports_count != after.ports_count,
             Self::ChangeCounts => before.change_counts != after.change_counts,
@@ -112,6 +128,11 @@ pub(super) struct SidebarTouched(BTreeSet<SidebarKey>);
 impl SidebarTouched {
     /// Every key whose value differs between `before` and `after`.
     fn between(before: &SidebarStyle, after: &SidebarStyle) -> Self {
+        let icons = crate::sidebar::ActivityPanel::ALL
+            .iter()
+            .copied()
+            .filter(|panel| *panel != crate::sidebar::ActivityPanel::Workspaces)
+            .map(|panel| SidebarKey::ActivityIcon(panel.name()));
         let hosts = before
             .hosts
             .keys()
@@ -121,6 +142,7 @@ impl SidebarTouched {
             SidebarKey::FIXED
                 .iter()
                 .cloned()
+                .chain(icons)
                 .chain(hosts)
                 .filter(|key| key.differs(before, after))
                 .collect(),

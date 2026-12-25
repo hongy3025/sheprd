@@ -5,6 +5,7 @@
 // i18n: migrated
 use super::Section;
 use crate::{config::Feature, i18n};
+use sheprd_control_protocol::ActivityPanel;
 
 pub(super) struct Entry {
     pub section: Section,
@@ -15,6 +16,8 @@ pub(super) struct Entry {
     pub description: &'static str,
     /// When the page renders this row; search offers it only then.
     pub availability: Availability,
+    /// The activity icon this row controls, if any.
+    pub activity_icon: Option<ActivityPanel>,
 }
 
 /// The state a row needs to be rendered at all.
@@ -60,6 +63,19 @@ const fn entry(
         title,
         description,
         availability: Availability::Always,
+        activity_icon: None,
+    }
+}
+
+const fn activity_icon(panel: ActivityPanel, id: &'static str, title: &'static str) -> Entry {
+    Entry {
+        activity_icon: Some(panel),
+        ..entry(
+            Section::Sidebar,
+            id,
+            title,
+            "settings-sidebar-activity-icon-hint",
+        )
     }
 }
 
@@ -140,6 +156,51 @@ pub(super) const CATALOG: &[Entry] = &[
         "sidebar-layout",
         "settings-sidebar-layout",
         "settings-sidebar-layout-description",
+    ),
+    activity_icon(
+        ActivityPanel::Overview,
+        "sidebar-icon-overview",
+        "sidebar-activity-overview",
+    ),
+    activity_icon(
+        ActivityPanel::PullRequests,
+        "sidebar-icon-pull-requests",
+        "sidebar-activity-pull-requests",
+    ),
+    activity_icon(
+        ActivityPanel::Issues,
+        "sidebar-icon-issues",
+        "sidebar-activity-issues",
+    ),
+    activity_icon(
+        ActivityPanel::Tasks,
+        "sidebar-icon-tasks",
+        "sidebar-activity-tasks",
+    ),
+    activity_icon(
+        ActivityPanel::Security,
+        "sidebar-icon-security",
+        "sidebar-activity-security",
+    ),
+    activity_icon(
+        ActivityPanel::Automations,
+        "sidebar-icon-automations",
+        "sidebar-activity-automations",
+    ),
+    activity_icon(
+        ActivityPanel::Ports,
+        "sidebar-icon-ports",
+        "sidebar-activity-ports",
+    ),
+    activity_icon(
+        ActivityPanel::Usage,
+        "sidebar-icon-usage",
+        "sidebar-activity-usage",
+    ),
+    activity_icon(
+        ActivityPanel::Traces,
+        "sidebar-icon-traces",
+        "sidebar-activity-traces",
     ),
     entry(
         Section::Sidebar,

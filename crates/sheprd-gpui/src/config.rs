@@ -781,6 +781,7 @@ impl Config {
             known
         });
         unknown_keys.extend(settings.usage.retain_known());
+        unknown_keys.extend(settings.sidebar.retain_known_activity_icons());
         // Only catalog profile IDs name a device; anything else is ignored
         // and reported like any other unknown key.
         settings.devices.retain(|id, _| {

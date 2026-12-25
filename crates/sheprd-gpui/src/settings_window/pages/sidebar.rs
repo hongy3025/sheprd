@@ -487,6 +487,45 @@ impl SettingsWindow {
                 },
             ));
         }
+        page = page
+            .child(ui::section(
+                theme,
+                &fl!("settings-sidebar-activity-icons-title"),
+                Some(ui::Source::Sheprd),
+            ))
+            .child(
+                div()
+                    .py(px(6.))
+                    .text_size(px(11.))
+                    .text_color(rgb(theme.subtext()))
+                    .child(fl!("settings-sidebar-activity-icons-hint")),
+            );
+        for entry in super::super::catalog::CATALOG {
+            let Some(panel) = entry.activity_icon else {
+                continue;
+            };
+            let title: SharedString = entry.title().into();
+            let shown = self.config.sidebar_style.activity_icon_visible(panel);
+            let toggle: SharedString = format!("{}-toggle", entry.id).into();
+            let control = ui::toggle(theme, toggle.clone(), shown, ready).aria_label(title.clone());
+            #[cfg(feature = "integration-test")]
+            let control = control
+                .relative()
+                .child(super::super::search::track_bounds(toggle));
+            page = page.child(
+                ui::row(theme, entry.id, title.clone()).switch(control.on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        let mut intent = SidebarIntent::of(&this.config);
+                        let shown = intent.style.activity_icon_visible(panel);
+                        intent
+                            .style
+                            .activity_icons
+                            .insert(panel.name().to_owned(), !shown);
+                        this.commit_sidebar(intent, cx);
+                    },
+                ))),
+            );
+        }
         #[cfg(all(feature = "integration-test", target_os = "macos"))]
         let page = page.child(super::super::native::probe(
             super::super::native::SIDEBAR_PAGE,

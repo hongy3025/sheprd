@@ -23,6 +23,7 @@ error-config-invalid-line-height = { $table }.line_height must be a finite numbe
 error-config-invalid-sidebar-gap = layout.sidebar_gap must be finite and between 0 and 64 logical pixels
 # $key is a sidebar config key; $max is its largest value.
 error-config-invalid-sidebar-metric = sidebar.{ $key } must be finite and between 0 and { $max } logical pixels
+error-config-invalid-sidebar-workspaces-icon = The Workspaces activity icon cannot be hidden.
 error-config-invalid-sound-volume = sound.volume must be between 0 and 100
 # $key is a terminal config key, such as padding.
 error-config-invalid-terminal-padding = terminal.{ $key } must be one number or a pair of numbers, each finite and between 0 and 64 logical pixels

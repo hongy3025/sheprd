@@ -58,6 +58,12 @@ fn native_worktree_child_rows() {
 }
 
 #[test]
+#[ignore = "requires active native desktop; activity icon settings, no daemon"]
+fn native_activity_icons() {
+    native_fixture(Fixture::ActivityIcons);
+}
+
+#[test]
 #[ignore = "requires active native desktop; isolated GitHub quota fixtures, no daemon"]
 fn native_github_quota() {
     native_fixture(Fixture::GitHubQuota);
@@ -135,6 +141,7 @@ fn native_input_shutdown(field: &'static str) {
 }
 
 enum Fixture {
+    ActivityIcons,
     GitHubQuota,
     Traces,
     Sidebar,
@@ -201,6 +208,7 @@ fn native_fixture(fixture: Fixture) {
     }
     assert!(status.success(), "native sidebar failed: {status}");
     assert!(log.contains(match fixture {
+        Fixture::ActivityIcons => "ACTIVITY ICONS native PASS",
         Fixture::GitHubQuota => "GITHUB QUOTA native PASS",
         Fixture::WorktreeRows => "WORKTREE ROWS native PASS",
         #[cfg(target_os = "linux")]
@@ -231,6 +239,9 @@ fn run_fixture(fixture: &Fixture) -> Option<(ExitStatus, String)> {
         command.env("HERDR_TEST_TRACES_CAPTURE", path);
     }
     match fixture {
+        Fixture::ActivityIcons => {
+            command.env("HERDR_TEST_ACTIVITY_ICONS_ONLY", "1");
+        }
         Fixture::GitHubQuota => {
             command.env("HERDR_TEST_GITHUB_QUOTA_ONLY", "1");
         }

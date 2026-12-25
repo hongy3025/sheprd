@@ -224,6 +224,11 @@ impl SheprdWindow {
         }
     }
 
+    /// Whether the bar shows this icon; hidden sections remain accessible.
+    pub(crate) fn activity_icon_shown(&self, panel: ActivityPanel) -> bool {
+        self.activity_panel_listed(panel) && self.config.sidebar_style.activity_icon_visible(panel)
+    }
+
     /// The section the bar marks: the one picked, or Workspaces when that
     /// one is no longer listed.
     pub(crate) fn activity_panel(&self) -> ActivityPanel {
@@ -456,7 +461,7 @@ impl SheprdWindow {
             .overflow_y_scroll();
         let shown = self.activity_panel();
         for &panel in ActivityPanel::ALL {
-            if !self.activity_panel_listed(panel) {
+            if !self.activity_icon_shown(panel) {
                 continue;
             }
             let state = if panel == shown && self.mod_app().is_none() {

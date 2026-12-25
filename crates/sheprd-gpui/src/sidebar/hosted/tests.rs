@@ -1,6 +1,7 @@
 use super::*;
 use gpui::TestAppContext;
 
+mod activity_icons;
 mod agent_sidebar;
 
 #[gpui::test]

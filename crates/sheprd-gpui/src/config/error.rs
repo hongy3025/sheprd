@@ -42,6 +42,8 @@ pub enum Error {
     InvalidSidebarGap,
     #[error("sidebar.{key} must be finite and between 0 and {max} logical pixels")]
     InvalidSidebarMetric { key: &'static str, max: f32 },
+    #[error("sidebar.icons.workspaces cannot be false")]
+    InvalidSidebarWorkspacesIcon,
     #[error("sound.volume must be between 0 and 100")]
     InvalidSoundVolume,
     #[error(

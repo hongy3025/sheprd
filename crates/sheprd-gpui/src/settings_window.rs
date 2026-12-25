@@ -19,6 +19,8 @@ pub(crate) use pages::remote_control::{offer_linked_relay, open as open_remote};
 pub(crate) use pages::text_shortcuts::open as open_text_shortcuts;
 #[cfg(all(feature = "integration-test", target_os = "macos"))]
 mod native;
+#[cfg(feature = "integration-test")]
+mod native_activity_icons;
 mod persistence;
 mod remote_history;
 mod scrollbar;
@@ -36,6 +38,8 @@ mod themes;
 mod ui;
 #[cfg(all(feature = "integration-test", target_os = "macos"))]
 pub(crate) use native::verify_native;
+#[cfg(feature = "integration-test")]
+pub(crate) use native_activity_icons::verify as verify_activity_icons_native;
 pub(crate) use themes::{
     apply_loaded_theme, apply_theme_draft, theme_load_revision, theme_pending,
 };

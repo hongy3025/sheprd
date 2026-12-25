@@ -69,6 +69,7 @@ pub struct Palette {
 pub struct Stamp {
     agent_sort: AgentSort,
     agents_list: bool,
+    activity_icons: [bool; ActivityPanel::ALL.len()],
     connected: bool,
     /// Every device's snapshot and folds; see `hosted_devices_stamp`.
     devices: u64,
@@ -91,6 +92,7 @@ impl PartialEq for Stamp {
         same_snapshot
             && self.agent_sort == other.agent_sort
             && self.agents_list == other.agents_list
+            && self.activity_icons == other.activity_icons
             && self.connected == other.connected
             && self.devices == other.devices
             && self.metrics == other.metrics
@@ -226,6 +228,9 @@ impl SheprdWindow {
         Stamp {
             agent_sort: self.agent_sort,
             agents_list: self.hosted_agents_list(),
+            activity_icons: std::array::from_fn(|index| {
+                self.activity_icon_shown(ActivityPanel::ALL[index])
+            }),
             connected: self.live.status.is_connected(),
             devices: self.hosted_devices_stamp(),
             panel: self.activity_panel(),
@@ -278,7 +283,7 @@ impl SheprdWindow {
         let panels: Vec<Value> = ActivityPanel::ALL
             .iter()
             .copied()
-            .filter(|panel| self.activity_panel_listed(*panel))
+            .filter(|panel| self.activity_icon_shown(*panel))
             .map(|panel| {
                 json!({
                     "count": counts.of(panel).filter(|count| *count > 0),

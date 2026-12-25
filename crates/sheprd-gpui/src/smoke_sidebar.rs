@@ -97,6 +97,24 @@ pub fn start_sidebar(handle: WindowHandle<SheprdWindow>, cx: &mut App) {
         .detach();
         return;
     }
+    if std::env::var_os("HERDR_TEST_ACTIVITY_ICONS_ONLY").is_some() {
+        let timer = cx.background_executor().clone();
+        cx.spawn(async move |cx| {
+            timer.timer(Duration::from_millis(100)).await;
+            match crate::settings_window::verify_activity_icons_native(handle, cx).await {
+                Ok(()) => {
+                    eprintln!("ACTIVITY ICONS native PASS");
+                    std::process::exit(0);
+                }
+                Err(error) => {
+                    eprintln!("ACTIVITY ICONS native FAIL: {error:#}");
+                    std::process::exit(1);
+                }
+            }
+        })
+        .detach();
+        return;
+    }
     if std::env::var_os("HERDR_TEST_TRACES_ONLY").is_some() {
         crate::traces::native::start(handle, cx);
         return;
@@ -808,6 +826,10 @@ pub fn start_sidebar(handle: WindowHandle<SheprdWindow>, cx: &mut App) {
         }
         if let Err(error) = worktree_rows::run(handle, cx) {
             eprintln!("SIDEBAR native worktree rows FAIL: {error:#}");
+            std::process::exit(1);
+        }
+        if let Err(error) = crate::settings_window::verify_activity_icons_native(handle, cx).await {
+            eprintln!("SIDEBAR native activity icon settings FAIL: {error:#}");
             std::process::exit(1);
         }
         let probes = cx.update(|cx| cx.default_global::<sidebar::layout_tests::PaintedProbes>().check());

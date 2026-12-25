@@ -2646,6 +2646,10 @@ section but Workspaces takes the window's body, keeping the title bar and the
 status bar; zen mode keeps the terminals. **Settings > Sidebar > Show
 activity bar** (or `[sidebar] activity_bar = false`) turns it off in every
 window at once, and `sheprd ui panel NAME` shows a section.
+**Settings > Sidebar > Activity icons** hides individual built-in icons in
+every window. Their sections remain available through commands and shortcuts;
+Workspaces and Settings stay visible. The same preferences are available as
+`[sidebar.icons]` booleans, for example `usage = false`.
 
 - **Workspaces** is the sidebar beside the terminals. Clicking it while shown
   folds the sidebar to its rail.
