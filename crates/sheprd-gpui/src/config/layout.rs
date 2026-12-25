@@ -122,6 +122,11 @@ impl LayoutMode {
         !matches!(self, Self::Devices)
     }
 
+    /// Layouts whose native worktree rows show the checkout directory.
+    pub(crate) const fn shows_worktree_directories(self) -> bool {
+        matches!(self, Self::Classic { .. } | Self::Orca)
+    }
+
     /// The config value that selects it.
     pub const fn name(self) -> &'static str {
         match self {

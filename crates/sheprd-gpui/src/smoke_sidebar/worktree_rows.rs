@@ -6,7 +6,13 @@ pub(super) fn run(handle: WindowHandle<SheprdWindow>, cx: &mut AsyncApp) -> Resu
 
     const DIRECTORY: &str = "native-checkout";
     const BRANCH: &str = "feature/native-worktree-branch";
-    for (width, density) in [(180., Density::Compact), (360., Density::Normal)] {
+    const ALIAS: &str = "native-alias";
+    for (width, mode, custom_label) in [
+        (180., LayoutMode::new(Density::Compact, Style::Flat), false),
+        (360., LayoutMode::new(Density::Normal, Style::Flat), false),
+        (180., LayoutMode::Orca, false),
+        (360., LayoutMode::Orca, true),
+    ] {
         AnyWindowHandle::from(handle).update(cx, |root, window, cx| -> Result<()> {
             let view = root
                 .downcast::<SheprdWindow>()
@@ -14,6 +20,10 @@ pub(super) fn run(handle: WindowHandle<SheprdWindow>, cx: &mut AsyncApp) -> Resu
             view.update(cx, |view, cx| {
                 let mut snapshot = sidebar::layout_tests::snapshot(7);
                 snapshot.workspaces[4].branch = Some(BRANCH.into());
+                if custom_label {
+                    snapshot.workspaces[4].label = ALIAS.into();
+                    snapshot.workspaces[4].custom_label = true;
+                }
                 snapshot.workspaces[4].new_workspace_cwd = "/shell/elsewhere".into();
                 view.live.snapshot = Some(Arc::new(snapshot));
                 view.endpoints.truncate(1);
@@ -28,7 +38,7 @@ pub(super) fn run(handle: WindowHandle<SheprdWindow>, cx: &mut AsyncApp) -> Resu
                 view.sidebar_scroll[0].set_offset(Point::default());
                 view.sidebar_width = Some(width);
                 view.config.usage.inline = false;
-                view.config.layout.mode = LayoutMode::new(density, Style::Flat);
+                view.config.layout.mode = mode;
                 cx.notify();
             });
             window.resize(fixture_size(900., 600.));
@@ -41,6 +51,9 @@ pub(super) fn run(handle: WindowHandle<SheprdWindow>, cx: &mut AsyncApp) -> Resu
                 .get(DIRECTORY)
                 .context("worktree directory not painted")?;
             let branch = probes.get(BRANCH).context("worktree branch not painted")?;
+            if custom_label && !probes.contains_key(ALIAS) {
+                bail!("custom worktree label not painted");
+            }
             if directory.clipped
                 || branch.clipped
                 || directory.glyph_text.is_empty()
@@ -52,6 +65,6 @@ pub(super) fn run(handle: WindowHandle<SheprdWindow>, cx: &mut AsyncApp) -> Resu
             Ok(())
         })??;
     }
-    eprintln!("SIDEBAR verified native worktree directory and branch at narrow and normal widths");
+    eprintln!("SIDEBAR verified native Classic and Orca worktree rows at narrow and normal widths");
     Ok(())
 }

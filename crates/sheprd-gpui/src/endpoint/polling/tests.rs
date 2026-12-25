@@ -22,6 +22,40 @@ fn explicit_api_socket_is_not_shared_with_another_client_target() {
 }
 
 #[gpui::test]
+fn orca_requests_visible_worktree_directories_without_changing_other_layouts(
+    cx: &mut TestAppContext,
+) {
+    use crate::config::LayoutMode;
+    let (view, cx) = cx.add_window_view(fixture_window);
+    view.update(cx, |view, _| {
+        view.endpoints[0].live.snapshot = Some(Arc::new(snapshot(7)));
+        view.config.layout.mode = LayoutMode::Orca;
+        let lookups = |view: &SheprdWindow| view.worktree_path_lookups(0).unwrap().1;
+        let rows = lookups(view);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].workspace_ids, ["w4", "w5"]);
+
+        view.collapsed_repos.insert(REPO_KEY.into());
+        assert!(lookups(view).is_empty());
+        view.collapsed_repos.clear();
+        view.config.usage.inline = true;
+        view.config.sidebar_layout.spaces.row_gap = 1;
+        assert!(lookups(view).is_empty());
+        view.config.usage.inline = false;
+        assert_eq!(lookups(view).len(), 1);
+
+        for mode in [
+            LayoutMode::Superset,
+            LayoutMode::Minimal,
+            LayoutMode::Devices,
+        ] {
+            view.config.layout.mode = mode;
+            assert!(lookups(view).is_empty(), "{mode:?}");
+        }
+    });
+}
+
+#[gpui::test]
 fn worktree_path_lookups_follow_visible_builtin_tree_rows(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(fixture_window);
     view.update(cx, |view, _| {

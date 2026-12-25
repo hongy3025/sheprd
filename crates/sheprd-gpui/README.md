@@ -1531,7 +1531,9 @@ spacing:
   with a stripe down its leading edge. Agents show where they run after their name.
 - `orca`: inset cards with a status column, the name and a `primary` mark on a
   repository's own checkout, then a meta line with the host, the branch when it
-  differs from the name, and the pull request. Agents are single compact lines.
+  differs from the name, and the pull request. Nested worktrees show the actual
+  checkout directory and any custom name above their branch once the daemon
+  resolves the path. Agents are single compact lines.
 - `minimal`: one line per row with only the status dot and the name, for narrow
   sidebars or long lists.
 

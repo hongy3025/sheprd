@@ -157,6 +157,8 @@ mod worktree_note_trunk;
 #[cfg(test)]
 mod worktree_notes;
 #[cfg(test)]
+mod worktree_orca;
+#[cfg(test)]
 mod worktree_rows;
 
 #[derive(Default)]

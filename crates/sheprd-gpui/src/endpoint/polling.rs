@@ -462,10 +462,7 @@ impl SheprdWindow {
         self.sidebar_visible
             && self.activity_section().is_none()
             && self.mod_app().is_none()
-            && matches!(
-                self.config.layout.mode,
-                crate::config::LayoutMode::Classic { .. }
-            )
+            && self.config.layout.mode.shows_worktree_directories()
             && !(self.config.usage.inline && self.config.sidebar_layout.spaces.has_custom_rows())
             && self.device_visible(&endpoint.id)
             && !(self.endpoints.len() > 1

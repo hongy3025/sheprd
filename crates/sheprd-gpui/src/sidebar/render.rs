@@ -468,10 +468,8 @@ impl SheprdWindow {
                                     cx,
                                 ))
                         });
-                    let worktree_path = (matches!(
-                        self.config.layout.mode,
-                        crate::config::LayoutMode::Classic { .. }
-                    ) && indented
+                    let worktree_path = (self.config.layout.mode.shows_worktree_directories()
+                        && indented
                         && !spaces_custom
                         && keeper == sheprd_session::Keeper::Herdr1)
                         .then(|| endpoint.worktree_path(&workspace.id))

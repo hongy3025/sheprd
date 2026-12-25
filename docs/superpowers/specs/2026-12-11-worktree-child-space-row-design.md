@@ -6,9 +6,9 @@ Nested worktree child Spaces currently use their branch as the row title, hiding
 
 ## Goals and non-goals
 
-- In the built-in Herdr tree layout, show a nested linked-worktree row as: directory basename plus the existing agent/pane badge strip; Git branch; existing status summary.
+- In the built-in Herdr and Orca tree layouts, show a nested linked-worktree row as: directory basename plus the existing agent/pane badge strip; Git branch; existing status summary.
 - Preserve custom workspace labels as secondary text beside the directory name.
-- Keep the pane-strip preference, other sidebar layouts, custom token layouts, standalone worktrees, and the status-summary content unchanged.
+- Keep the pane-strip preference, Superset, Minimal and Devices layouts, custom token layouts, standalone worktrees, and the status-summary content unchanged.
 - Do not infer the worktree directory from the branch or shell's current directory.
 
 ## Constraints
@@ -37,4 +37,4 @@ For a resolved child row, show the path basename on line one and reuse the exist
 
 ## Builder decisions
 
-Keep the change scoped to the built-in Herdr tree child rows and the existing worktree-list endpoint. Do not modify the daemon protocol without its producer source. Treat slash and backslash as path separators when extracting the basename.
+Keep the change scoped to the built-in Herdr and Orca tree child rows and the existing worktree-list endpoint. Do not modify the daemon protocol without its producer source. Treat slash and backslash as path separators when extracting the basename.

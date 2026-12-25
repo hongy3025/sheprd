@@ -157,6 +157,13 @@ impl RowLayout for Orca {
         let cx = faded.as_ref().unwrap_or(cx);
         let (branch, status, upstream) = (row.branch(), row.status(), row.upstream());
         let workspace_id = row.workspace.id.as_str();
+        let custom_label = row.workspace.custom_label;
+        let directory = row
+            .lines
+            .is_empty()
+            .then_some(row.worktree_path)
+            .flatten()
+            .and_then(crate::sidebar::worktree_directory_name);
         let WorkspaceRow {
             label,
             tree,
@@ -186,8 +193,8 @@ impl RowLayout for Orca {
         let strip = summary.filter(|_| pane_strip).and_then(|summary| {
             super::super::row::agent_sidebar::pane_strip(workspace_id, summary, strip_budget, cx)
         });
-        // Children are named by their branch already; repeating it is noise.
-        let branch = branch.filter(|branch| *branch != label);
+        // Once the directory is the name, retain the complete branch below it.
+        let branch = branch.filter(|branch| directory.is_some() || *branch != label);
         let pr = badge.as_ref().and_then(|badge| badge.pr.as_ref());
         let dirty = badge.as_ref().is_some_and(|badge| badge.dirty);
         let teleported = badge.as_ref().is_some_and(|badge| badge.teleported);
@@ -295,22 +302,46 @@ impl RowLayout for Orca {
                 cx,
             )
         });
+        let name_color = if teleported {
+            left_behind(theme.foreground, theme)
+        } else {
+            theme.foreground
+        };
         let title = Line::new(width, GAP)
             .when_some(worktree, |line, glyph| line.fixed(dirty_size, glyph))
-            .fill(
-                div()
-                    .debug_selector(|| format!("name-{label}"))
-                    .h(px(line))
-                    .text_color(rgb(if teleported {
-                        left_behind(theme.foreground, theme)
-                    } else {
-                        theme.foreground
-                    }))
-                    .when(state.selected, |title| {
-                        title.font_weight(FontWeight::SEMIBOLD)
-                    }),
-                label,
-            )
+            .map(|title| {
+                if let Some(directory) = directory.filter(|_| custom_label) {
+                    title.fill_with(move |width| {
+                        super::super::row::name_line(
+                            &[(directory, true), (label, false)],
+                            (
+                                name_color,
+                                if state.selected {
+                                    FontWeight::SEMIBOLD
+                                } else {
+                                    FontWeight::NORMAL
+                                },
+                                theme.muted,
+                            ),
+                            width,
+                            0.,
+                            font,
+                        )
+                        .debug_selector(|| format!("name-{label}"))
+                    })
+                } else {
+                    title.fill(
+                        div()
+                            .debug_selector(|| format!("name-{label}"))
+                            .h(px(line))
+                            .text_color(rgb(name_color))
+                            .when(state.selected, |title| {
+                                title.font_weight(FontWeight::SEMIBOLD)
+                            }),
+                        directory.unwrap_or(label),
+                    )
+                }
+            })
             .when(muted, |line| {
                 line.fixed(dirty_size, parts::muted(label, dirty_size, theme))
             })
