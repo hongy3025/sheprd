@@ -1,7 +1,9 @@
 //! Read-only requests over an already connected Herdr API stream.
 
 mod error;
+mod verified;
 pub use error::{Error, Result};
+pub use verified::verified_worktree_list;
 
 use crate::Stream;
 use serde_json::{Value, json};

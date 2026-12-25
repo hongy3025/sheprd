@@ -48,6 +48,11 @@ sheprd --help              # every command
 sheprd COMMAND --help      # one command
 ```
 
+For a nonstandard local client socket, supply the daemon's exact API socket
+with `sheprd --socket CLIENT_SOCKET --api-socket API_SOCKET`. Background
+worktree reads refuse the API socket unless its process and daemon boot match
+the client connection. Neither path is inferred from the other.
+
 ## Options and output
 
 For app-kept work commands from remote Herdr 2 terminals, the managed shim

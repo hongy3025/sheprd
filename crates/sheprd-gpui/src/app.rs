@@ -360,16 +360,17 @@ pub(crate) fn register_window_actions(cx: &mut App) {
 
 fn active_logical_window_id(cx: &App) -> Option<crate::window_ownership::LogicalWindowId> {
     let active_id = cx.active_window().map(|window| window.window_id());
-    cx.try_global::<crate::window_state::WindowState>().and_then(|state| {
-        active_id
-            .and_then(|id| state.logical_id_for(id))
-            .or_else(|| {
-                crate::window::main_window::MainWindow::all(cx)
-                    .into_iter()
-                    .next()
-                    .and_then(|win| state.logical_id_for(win.window_id()))
-            })
-    })
+    cx.try_global::<crate::window_state::WindowState>()
+        .and_then(|state| {
+            active_id
+                .and_then(|id| state.logical_id_for(id))
+                .or_else(|| {
+                    crate::window::main_window::MainWindow::all(cx)
+                        .into_iter()
+                        .next()
+                        .and_then(|win| state.logical_id_for(win.window_id()))
+                })
+        })
 }
 
 /// The app's one sound worker. Each window holds its own connection and the
@@ -410,10 +411,8 @@ pub(crate) fn open_additional_window_with_title(
                 {
                     cx.global_mut::<crate::window_state::WindowState>()
                         .set_custom_title(id, Some(title));
-                    cx.global_mut::<crate::window_state::WindowState>().set_live_title(
-                        window.window_handle().window_id(),
-                        view.title.clone(),
-                    );
+                    cx.global_mut::<crate::window_state::WindowState>()
+                        .set_live_title(window.window_handle().window_id(), view.title.clone());
                 }
                 cx.defer(|cx| {
                     menus::install(cx);
@@ -524,7 +523,11 @@ pub(crate) fn run() -> std::process::ExitCode {
     }
     // A control command asked for JSON gets its usage errors as JSON too.
     let json_errors = cli::control::wants_json(&args);
-    let LaunchOptions { target, mut mode } = match LaunchOptions::parse(&args) {
+    let LaunchOptions {
+        target,
+        mut mode,
+        api_socket,
+    } = match LaunchOptions::parse(&args) {
         Ok(options) => options,
         Err(error) if json_errors => {
             println!(
@@ -536,7 +539,7 @@ pub(crate) fn run() -> std::process::ExitCode {
         Err(error) => {
             eprintln!(
                 // i18n: data
-                "{error}\nUsage: sheprd [--socket CLIENT_SOCKET | --session NAME [--dev]]\n       sheprd browser open URL [--workspace ID] [--no-focus]\n       sheprd COMMAND ... (see sheprd --help)"
+                "{error}\nUsage: sheprd [--socket CLIENT_SOCKET | --session NAME [--dev]] [--api-socket API_SOCKET]\n       sheprd browser open URL [--workspace ID] [--no-focus]\n       sheprd COMMAND ... (see sheprd --help)"
             );
             return std::process::ExitCode::from(2);
         }
@@ -566,6 +569,7 @@ pub(crate) fn run() -> std::process::ExitCode {
     // starts the app with that link instead.
     #[cfg(windows)]
     if pending_link.is_none()
+        && api_socket.is_none()
         && let Some(exit) = focus_running(&mode, &target, crate::control::send_focus)
     {
         return exit;
@@ -582,7 +586,7 @@ pub(crate) fn run() -> std::process::ExitCode {
     if mode == LaunchMode::Help {
         println!(
             // i18n: data
-            "sheprd [--socket CLIENT_SOCKET | --session NAME [--dev]]\nConnects to Local and saved SSH hosts; never installs remote software.\nStarts the local Herdr daemon if needed; never stops it.\nExplicit --socket and --dev targets are attach-only; --socket isolates the GUI to one existing daemon."
+            "sheprd [--socket CLIENT_SOCKET | --session NAME [--dev]] [--api-socket API_SOCKET]\nConnects to Local and saved SSH hosts; never installs remote software.\nStarts the local Herdr daemon if needed; never stops it.\nExplicit --socket and --dev targets are attach-only; --socket isolates the GUI to one existing daemon.\n--api-socket names the exact API socket for the selected local daemon."
         );
         println!(
             // i18n: data
@@ -670,6 +674,12 @@ pub(crate) fn run() -> std::process::ExitCode {
     crate::composition::application(appearance.dark.config.backdrop.translucent())
         .with_assets(icons::Icons)
         .run(move |cx| {
+            if let Some(api_socket) = api_socket {
+                cx.set_global(crate::endpoint::ExplicitApiSocket {
+                    target: target.clone(),
+                    socket: api_socket,
+                });
+            }
             let startup_records = stores.startup_records();
             stores.install(cx);
             if cx.has_global::<crate::window_state::WindowState>() {

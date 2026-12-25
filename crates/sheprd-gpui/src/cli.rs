@@ -43,6 +43,7 @@ pub struct MockupOptions {
 pub struct LaunchOptions {
     pub target: ConnectTarget,
     pub mode: LaunchMode,
+    pub api_socket: Option<std::path::PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -170,6 +171,7 @@ impl LaunchOptions {
             return Ok(Self {
                 target: ConnectTarget::Local,
                 mode: LaunchMode::Control(control::parse(family, args)?),
+                api_socket: None,
             });
         }
         if let Some(link) = args.next_if(|arg| crate::link::is_link(arg)) {
@@ -182,6 +184,7 @@ impl LaunchOptions {
             return Ok(Self {
                 target: ConnectTarget::Local,
                 mode: LaunchMode::Link(crate::link::Link::parse(&link)?),
+                api_socket: None,
             });
         }
         #[cfg(feature = "mockup")]
@@ -190,9 +193,11 @@ impl LaunchOptions {
             return Ok(Self {
                 target: ConnectTarget::Local,
                 mode: parse_mockup(args)?,
+                api_socket: None,
             });
         }
         let mut socket = None;
+        let mut api_socket = None;
         let mut session = None;
         let mut development = false;
         #[cfg(feature = "integration-test")]
@@ -209,14 +214,14 @@ impl LaunchOptions {
                         } else {
                             LaunchMode::Help
                         },
+                        api_socket: None,
                     });
                 }
-                Some("--socket" | "--session") => {
-                    let is_socket = arg == "--socket";
-                    let missing = if is_socket {
-                        CliError::MissingSocketPath
-                    } else {
-                        CliError::MissingSessionName
+                Some("--socket" | "--session" | "--api-socket") => {
+                    let missing = match arg.to_str() {
+                        Some("--socket") => CliError::MissingSocketPath,
+                        Some("--api-socket") => CliError::MissingValue("--api-socket"),
+                        _ => CliError::MissingSessionName,
                     };
                     let value = args
                         .next()
@@ -224,9 +229,13 @@ impl LaunchOptions {
                             !value.is_empty() && !value.as_encoded_bytes().starts_with(b"-")
                         })
                         .ok_or(missing)?;
-                    if is_socket {
+                    if arg == "--socket" {
                         if socket.replace(value).is_some() {
                             return Err(CliError::DuplicateSocket);
+                        }
+                    } else if arg == "--api-socket" {
+                        if api_socket.replace(value).is_some() {
+                            return Err(CliError::DuplicateOption("--api-socket"));
                         }
                     } else {
                         let value = value
@@ -261,7 +270,7 @@ impl LaunchOptions {
         #[cfg(feature = "integration-test")]
         {
             if matches!(mode, LaunchMode::Sidebar | LaunchMode::Performance)
-                && (socket.is_some() || session.is_some() || development)
+                && (socket.is_some() || api_socket.is_some() || session.is_some() || development)
             {
                 return Err(CliError::ConflictingFixtureOptions);
             }
@@ -282,7 +291,11 @@ impl LaunchOptions {
             },
             _ => ConnectTarget::Local,
         };
-        Ok(Self { target, mode })
+        Ok(Self {
+            target,
+            mode,
+            api_socket: api_socket.map(Into::into),
+        })
     }
 }
 

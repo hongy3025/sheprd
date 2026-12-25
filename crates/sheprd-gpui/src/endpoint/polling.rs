@@ -202,7 +202,7 @@ impl SheprdWindow {
                 ));
             }
         }
-        if self.poll_worktree_paths() {
+        if self.poll_worktree_paths(cx) {
             changed = Redraw::Window;
         }
         self.sidebar_selection.retain(|target| {
@@ -473,8 +473,14 @@ impl SheprdWindow {
             && !(self.config.show_sidebar_search && self.sidebar_search.query().is_some())
     }
 
-    fn poll_worktree_paths(&mut self) -> bool {
-        self.poll_worktree_paths_with(super::worktree_paths::worker::Background::start)
+    fn poll_worktree_paths(&mut self, cx: &Context<Self>) -> bool {
+        let explicit = cx.try_global::<super::ExplicitApiSocket>();
+        self.poll_worktree_paths_with(|target, params, boot| {
+            let api_socket = explicit
+                .and_then(|pair| pair.for_target(&target))
+                .map(std::path::Path::to_owned);
+            super::worktree_paths::worker::Background::start(target, params, boot, api_socket)
+        })
     }
 
     fn poll_worktree_paths_with(
@@ -482,6 +488,7 @@ impl SheprdWindow {
         mut start: impl FnMut(
             ConnectTarget,
             serde_json::Value,
+            String,
         ) -> std::io::Result<super::worktree_paths::worker::Background>,
     ) -> bool {
         use super::worktree_paths::BACKGROUND_REQUEST;
@@ -608,7 +615,11 @@ impl SheprdWindow {
                 continue;
             };
             if !endpoint.initial_surface {
-                match start(endpoint.connection.target.clone(), lookup.params.clone()) {
+                match start(
+                    endpoint.connection.target.clone(),
+                    lookup.params.clone(),
+                    snapshot.boot_id.clone(),
+                ) {
                     Ok(background) => endpoint.worktree_paths.begin_background(background),
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
                     Err(_) => {

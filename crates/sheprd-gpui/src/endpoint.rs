@@ -32,6 +32,31 @@ pub(crate) use history::Step;
 pub(super) use wake::WakeClock;
 pub(crate) use wake::watch_network;
 
+#[derive(Clone)]
+pub(crate) struct ExplicitApiSocket {
+    pub(crate) target: ConnectTarget,
+    pub(crate) socket: std::path::PathBuf,
+}
+
+impl gpui::Global for ExplicitApiSocket {}
+
+impl ExplicitApiSocket {
+    fn for_target(&self, target: &ConnectTarget) -> Option<&std::path::Path> {
+        if &self.target == target
+            || self
+                .target
+                .socket_path()
+                .ok()
+                .zip(target.socket_path().ok())
+                .is_some_and(|(left, right)| left == right)
+        {
+            Some(&self.socket)
+        } else {
+            None
+        }
+    }
+}
+
 pub(super) const LOCAL: &str = "local";
 /// Saved SSH endpoints are keyed `ssh:<profile-id>`, so no catalog ID can
 /// collide with `LOCAL`.

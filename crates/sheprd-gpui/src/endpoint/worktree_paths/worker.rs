@@ -57,6 +57,8 @@ impl Background {
     pub(in crate::endpoint) fn start(
         target: ConnectTarget,
         params: serde_json::Value,
+        boot: String,
+        api_socket: Option<std::path::PathBuf>,
     ) -> io::Result<Self> {
         let permit = Permit::acquire()?;
         let (sender, result) = mpsc::sync_channel(1);
@@ -68,7 +70,7 @@ impl Background {
                 let _permit = permit;
                 let _ = sender.send(retry_busy(
                     &cancelled,
-                    || query(&target, &params, &cancelled),
+                    || query(&target, &params, &boot, api_socket.as_deref(), &cancelled),
                     std::thread::sleep,
                 ));
             })?;
@@ -117,9 +119,23 @@ fn retry_busy(
     }
 }
 
+fn conventional_api_socket(
+    target: &ConnectTarget,
+    client: &std::path::Path,
+    has_client_override: bool,
+) -> Option<std::path::PathBuf> {
+    match target {
+        ConnectTarget::Socket(_) => None,
+        ConnectTarget::Local if has_client_override => None,
+        _ => api::socket_path(client),
+    }
+}
+
 fn query(
     target: &ConnectTarget,
     params: &serde_json::Value,
+    boot: &str,
+    api_socket: Option<&std::path::Path>,
     stop: &AtomicBool,
 ) -> Result<serde_json::Value> {
     match target {
@@ -194,7 +210,22 @@ fn query(
         }
         ConnectTarget::Local | ConnectTarget::Session { .. } | ConnectTarget::Socket(_) => {
             let client = target.socket_path()?;
-            let socket = api::socket_path(&client).ok_or(Error::UnknownSocket)?;
+            let environment_api = matches!(target, ConnectTarget::Local)
+                .then(|| sheprd_client::local_var("HERDR_SOCKET_PATH"))
+                .flatten()
+                .map(std::path::PathBuf::from);
+            if let Some(socket) = api_socket.or(environment_api.as_deref()) {
+                return Ok(api::verified_worktree_list(
+                    &client, socket, boot, params, stop,
+                )?);
+            }
+            let socket = conventional_api_socket(
+                target,
+                &client,
+                matches!(target, ConnectTarget::Local)
+                    && sheprd_client::local_var("HERDR_CLIENT_SOCKET_PATH").is_some(),
+            )
+            .ok_or(Error::UnknownSocket)?;
             let mut stream = Stream::connect(socket)?;
             Ok(api::worktree_list(&mut stream, params)?)
         }

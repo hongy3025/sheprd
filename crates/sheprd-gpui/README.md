@@ -69,6 +69,10 @@ cargo run -p sheprd-gpui -- --socket /absolute/path/to/herdr-client.sock
 
 Without flags, discovery follows `sheprd-client`'s environment and release-session
 rules. `--socket` must name the binary **client** socket, not the JSON API socket.
+For a nonstandard client socket, `--api-socket PATH` supplies the exact JSON API
+socket printed by that daemon; Sheprd checks that both connections belong to
+the same process and daemon boot before using it for background worktree reads.
+It does not infer an API address from a nonstandard client socket.
 `--dev` selects the `herdr-dev` config directory. Connection failure is displayed
 in the single-row status bar and host rows. Endpoints reconnect independently with
 bounded backoff; Terminal > Reconnect retries the selected endpoint immediately,

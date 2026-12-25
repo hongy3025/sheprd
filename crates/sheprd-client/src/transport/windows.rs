@@ -83,19 +83,25 @@ impl std::fmt::Debug for Writer {
 
 /// Upstream derives the pipe name from the socket path exactly this way, so
 /// both ends agree without either of them owning a file at that path.
-fn connect(path: &Path) -> io::Result<OwnedHandle> {
+fn connect(path: &Path) -> io::Result<LocalStream> {
     let name = path.to_string_lossy().into_owned();
     let name = name.to_ns_name::<GenericNamespaced>().inspect_err(|error| {
         tracing::warn!(operation = "pipe_name", kind = ?error.kind(), raw_os_error = ?error.raw_os_error(), "Windows local transport failed");
     })?;
-    let LocalStream::NamedPipe(pipe) = LocalStream::connect(name).inspect_err(|error| {
+    LocalStream::connect(name).inspect_err(|error| {
         // Keep native codes without recording the user's socket path. The
         // byte-mode connector opens the pipe overlapped, in its read mode.
         tracing::warn!(operation = "pipe_connect", kind = ?error.kind(), raw_os_error = ?error.raw_os_error(), "Windows local transport failed");
-    })?;
-    // Owning the handle also keeps `interprocess` from flushing a dropped
-    // stream on a thread of its own, which would wait on the peer unbounded.
-    Ok(pipe.into())
+    })
+}
+
+pub(crate) fn connect_with_peer_pid(path: &Path) -> io::Result<(Stream, u32)> {
+    let LocalStream::NamedPipe(pipe) = connect(path)?;
+    let pid = pipe.inner().server_process_id()?;
+    if pid == 0 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok((Stream::duplex(pipe.into())?, pid))
 }
 
 /// Whether an error means the pipe is gone rather than merely idle. Mirrors
@@ -230,7 +236,9 @@ fn private_pipe(direction: Direction, overlapped_peer: bool) -> io::Result<(Owne
 
 impl Stream {
     pub fn connect(path: impl AsRef<Path>) -> io::Result<Self> {
-        Self::duplex(connect(path.as_ref())?)
+        let LocalStream::NamedPipe(pipe) = connect(path.as_ref())?;
+        // Taking ownership avoids interprocess's potentially unbounded flush on drop.
+        Self::duplex(pipe.into())
     }
 
     /// Opens the pipe at the full `\\.\pipe\...` path, as a program of this

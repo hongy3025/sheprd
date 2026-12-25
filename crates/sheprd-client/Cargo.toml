@@ -42,6 +42,7 @@ tracing.workspace           = true
 uuid.workspace              = true
 
 [target.'cfg(unix)'.dependencies]
+nix.workspace    = true
 rustix.workspace = true
 
 # The Windows daemon binds a named pipe, not an AF_UNIX socket; `interprocess`
@@ -64,7 +65,6 @@ windows-sys = { features = [
 # `login_env`'s tests bind a socket that never listens.
 [target.'cfg(unix)'.dev-dependencies]
 libc.workspace = true
-nix.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libproc.workspace = true

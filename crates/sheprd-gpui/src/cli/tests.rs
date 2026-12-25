@@ -205,6 +205,39 @@ fn connection_selection() {
 }
 
 #[test]
+fn explicit_api_socket_is_kept_with_the_local_target() {
+    let options = LaunchOptions::parse([
+        "--socket",
+        "/tmp/custom-client",
+        "--api-socket",
+        "/tmp/explicit-api",
+    ])
+    .unwrap();
+    assert_eq!(
+        options.target,
+        ConnectTarget::Socket("/tmp/custom-client".into())
+    );
+    assert_eq!(
+        options.api_socket.as_deref(),
+        Some(std::path::Path::new("/tmp/explicit-api"))
+    );
+    let local = LaunchOptions::parse(["--api-socket", "/tmp/explicit-api"]).unwrap();
+    assert_eq!(local.target, ConnectTarget::Local);
+    assert_eq!(
+        local.api_socket.as_deref(),
+        Some(std::path::Path::new("/tmp/explicit-api"))
+    );
+    assert!(matches!(
+        LaunchOptions::parse(["--api-socket"]),
+        Err(CliError::MissingValue("--api-socket"))
+    ));
+    assert!(matches!(
+        LaunchOptions::parse(["--api-socket", "a", "--api-socket", "b"]),
+        Err(CliError::DuplicateOption("--api-socket"))
+    ));
+}
+
+#[test]
 fn rejects_missing_and_duplicate_values() {
     for (args, expected, message) in [
         (

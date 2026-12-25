@@ -5,6 +5,22 @@ use crate::sidebar::layout_tests::{REPO_KEY, fixture_window, snapshot};
 use gpui::TestAppContext;
 use std::sync::Arc;
 
+#[test]
+fn explicit_api_socket_is_not_shared_with_another_client_target() {
+    let pair = super::super::ExplicitApiSocket {
+        target: ConnectTarget::Socket("/first/client".into()),
+        socket: "/first/api".into(),
+    };
+    assert_eq!(
+        pair.for_target(&ConnectTarget::Socket("/first/client".into())),
+        Some(std::path::Path::new("/first/api"))
+    );
+    assert_eq!(
+        pair.for_target(&ConnectTarget::Socket("/other/client".into())),
+        None
+    );
+}
+
 #[gpui::test]
 fn worktree_path_lookups_follow_visible_builtin_tree_rows(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(fixture_window);
@@ -73,12 +89,12 @@ fn inactive_host_resolves_its_checkout_without_switching_surfaces(cx: &mut TestA
                 "is_bare": false, "is_prunable": false, "is_detached": false
             }]
         }});
-        assert!(!view.poll_worktree_paths_with(|_, _| {
+        assert!(!view.poll_worktree_paths_with(|_, _, _| {
             Ok(super::super::worktree_paths::worker::Background::ready(
                 response.clone(),
             ))
         }));
-        assert!(view.poll_worktree_paths_with(|_, _| {
+        assert!(view.poll_worktree_paths_with(|_, _, _| {
             panic!("a completed lookup must not start another")
         }));
         assert_eq!(

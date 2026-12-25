@@ -2,6 +2,30 @@
 
 use super::*;
 
+#[test]
+fn custom_client_sockets_do_not_imply_an_api_address() {
+    let client = std::path::Path::new("/tmp/example-client.sock");
+    assert!(
+        conventional_api_socket(&ConnectTarget::Socket(client.into()), client, false).is_none()
+    );
+    assert!(conventional_api_socket(&ConnectTarget::Local, client, true).is_none());
+    assert_eq!(
+        conventional_api_socket(&ConnectTarget::Local, client, false),
+        Some("/tmp/example.sock".into())
+    );
+    assert_eq!(
+        conventional_api_socket(
+            &ConnectTarget::Session {
+                name: "work".into(),
+                development: false,
+            },
+            client,
+            true,
+        ),
+        Some("/tmp/example.sock".into())
+    );
+}
+
 impl Background {
     pub(in crate::endpoint) fn ready(response: serde_json::Value) -> Self {
         let (sender, result) = mpsc::sync_channel(1);

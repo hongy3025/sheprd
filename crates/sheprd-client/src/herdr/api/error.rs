@@ -3,6 +3,18 @@ use serde_json::Value;
 /// Failures in a single Herdr API request.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
+    #[error(transparent)]
+    Client(#[from] crate::Error),
+    #[error("worktree API verification was cancelled")]
+    Cancelled,
+    #[error("client and API sockets have different server processes")]
+    DifferentPeer,
+    #[error("the client socket belongs to another daemon boot")]
+    DifferentBoot,
+    #[error("the client socket closed during API verification")]
+    ProbeClosed,
+    #[error("the client socket did not provide a snapshot in time")]
+    ProbeTimeout,
     #[error("Herdr API I/O failed: {0}")]
     Io(#[from] std::io::Error),
     #[error("could not encode Herdr API request: {0}")]
